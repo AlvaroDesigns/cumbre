@@ -24,7 +24,8 @@ Con la plantilla sin configurar, los servicios arrancan y el acceso permanece bl
 | GARMIN_SYNC_START_DATE | Primera fecha local incluida, por defecto 2026-01-01. |
 | DEMO_MODE | `false` por defecto. Con `true` se usa una cuenta separada con sesiones sintéticas, sin llamadas a Garmin. |
 | ATHLETE_NAME | Nombre de presentación. |
-| NEXT_PUBLIC_WEB_URL | Origen exacto para formularios y cookies. En local usa http://localhost:3000. No alternes con 127.0.0.1. |
+| WEB_URL | Origen exacto de la web que la API permite en CORS. En local usa http://localhost:3000. No alternes con 127.0.0.1. |
+| VITE_API_URL | URL pública de la API al compilar la web. Por defecto se usa `/api`. En GitHub Pages define la variable del repositorio y vuelve a compilar al cambiarla. |
 
 Nunca guardes secretos en la plantilla, variables públicas o capturas. No se requiere JWT_SECRET. La contraseña del atleta se establece en la web. No se usa APP_PASSWORD ni código de alta.
 
@@ -32,7 +33,9 @@ Nunca guardes secretos en la plantilla, variables públicas o capturas. No se re
 
 Abre [Cumbre](http://localhost:3000) en el equipo local. Elige un usuario de 2 a 100 caracteres sin espacios y una contraseña de 12 a 256 caracteres. Pulsa **Crear y entrar**. La operación es atómica y queda cerrada al existir una contraseña. No publiques la instalación hasta crear el usuario. En entornos con dominio público el alta web está deshabilitada.
 
-La contraseña se guarda con scrypt y sal aleatoria en User. El identificador de sesión se genera con 32 bytes aleatorios, se entrega en la cookie HttpOnly `cumbre_session` con SameSite Strict y se almacena como HMAC en Session. Caduca a los siete días. Con origen HTTPS la cookie también lleva Secure. Cerrar sesión elimina la sesión actual. Cambiar la contraseña en Configuración cierra todas. El servidor limita los intentos y comprueba el origen de las operaciones de escritura.
+La contraseña se guarda con scrypt y sal aleatoria en User. El identificador de sesión se genera con 32 bytes aleatorios, se entrega en la cookie HttpOnly `cumbre_session` y se almacena como HMAC en Session. Caduca a los siete días. Con WEB_URL en HTTPS la API usa `Secure` y `SameSite=None`. En HTTP local usa `SameSite=Lax`. Cerrar sesión elimina la sesión actual. Cambiar la contraseña en Configuración cierra todas. El servidor limita los intentos y comprueba el origen de las operaciones de escritura.
+
+Tras el login, la web comprueba que `GET /auth/session` devuelva `authenticated: true`. Si la web y la API pertenecen a sitios distintos, el navegador puede bloquear la cookie de terceros. Para evitar esa dependencia, sirve la API en un subdominio HTTPS del mismo sitio que la web o mediante un proxy en `/api`. Ejecuta `node qa/login.mjs` desde la raíz para probar el acceso entre dominios, la recarga y el caso sin cookie en Chrome con datos simulados.
 
 ### Neon
 
@@ -87,10 +90,10 @@ Para QA ejecuta una instalación local aislada con DEMO_MODE=true y suficiente h
 
 ## Coolify en Ubuntu
 
-1. Crea un recurso Docker Compose desde tu repositorio privado. Para PostgreSQL interno selecciona docker-compose.prod.yml. Configura POSTGRES_PASSWORD, SESSION_SECRET y NEXT_PUBLIC_WEB_URL, además de GARMIN_API_KEY cuando quieras sincronizar. Usa contraseñas independientes generadas en un gestor. No uses CHANGE_ME.
-2. En la primera instalación con base vacía mantén el servicio sin dominio público. Usa inicialmente NEXT_PUBLIC_WEB_URL=http://localhost:3000 y acceso privado por túnel SSH a la IP interna del contenedor web en el puerto 3000. Por ejemplo, desde tu ordenador ejecuta `ssh -L 3000:IP_INTERNA_WEB:3000 usuario@servidor`. Crea la cuenta en localhost y cierra el túnel. Si ya hay un usuario en Neon, conserva la misma base y omite el alta.
+1. Crea un recurso Docker Compose desde tu repositorio privado. Para PostgreSQL interno selecciona docker-compose.prod.yml. Configura POSTGRES_PASSWORD, SESSION_SECRET y WEB_URL, además de GARMIN_API_KEY cuando quieras sincronizar. Usa contraseñas independientes generadas en un gestor. No uses CHANGE_ME.
+2. En la primera instalación con base vacía mantén el servicio sin dominio público. Usa inicialmente WEB_URL=http://localhost:3000 y acceso privado por túnel SSH a la IP interna del contenedor web en el puerto 3000. Por ejemplo, desde tu ordenador ejecuta `ssh -L 3000:IP_INTERNA_WEB:3000 usuario@servidor`. Crea la cuenta en localhost y cierra el túnel. Si ya hay un usuario en Neon, conserva la misma base y omite el alta.
 3. Para Neon selecciona docker-compose.neon.yml, configura DATABASE_URL y conserva la URL HTTPS del dominio. El mapeo de puerto de ese archivo está limitado al loopback. Si el puerto 3000 del host está ocupado, reemplaza ports por expose como en el Compose de producción.
-4. Cambia NEXT_PUBLIC_WEB_URL al origen HTTPS definitivo y redespliega. Asocia el dominio únicamente a web en el puerto interno 3000. No publiques la API ni PostgreSQL. Comprueba /api/healthz, el acceso, la fecha de sincronización y los registros de Integraciones.
+4. Cambia WEB_URL al origen HTTPS definitivo y redespliega. Asocia el dominio únicamente a web en el puerto interno 3000. No publiques la API ni PostgreSQL. Comprueba /api/healthz, el acceso, la fecha de sincronización y los registros de Integraciones.
 5. Cada despliegue ejecuta prisma migrate deploy antes de la API. Revisa cambios SQL y realiza una copia antes de actualizar. Si migrate falla, revisa sus registros y corrige la causa antes de redesplegar. Nunca uses reset con datos reales.
 
 ### Copias

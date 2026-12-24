@@ -48,7 +48,7 @@ try {
   await p.keyboard.press('Tab')
   assert(await p.locator(':focus-visible').count())
   assert.equal(await p.locator('form input').count(), 2)
-  await field('Usuario').fill(process.env.QA_USERNAME || 'atleta')
+  await field('Email o usuario').fill(process.env.QA_USERNAME || 'atleta')
   await field('Contraseña').fill(process.env.QA_PASSWORD)
   await p.keyboard.press('Enter')
   await p.waitForSelector('.stat').catch(async () => {

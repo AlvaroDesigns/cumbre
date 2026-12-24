@@ -4,7 +4,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["NEXT_PUBLIC_API_URL", "API_INTERNAL_URL"]
+      "env": ["NEXT_PUBLIC_API_URL", "API_INTERNAL_URL", "VITE_API_URL", "VITE_BASE"]
     },
     "typecheck": {
       "dependsOn": ["^build"]
@@ -20,6 +20,9 @@
         "GARMIN_API_KEY",
         "GARMIN_SYNC_*",
         "NEXT_PUBLIC_WEB_URL",
+        "WEB_URL",
+        "VITE_API_URL",
+        "VITE_BASE",
         "API_INTERNAL_URL",
         "DATABASE_URL",
         "ATHLETE_NAME"

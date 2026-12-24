@@ -45,12 +45,13 @@ const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 export async function api<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(apiBase + '/' + url, {
     method,
+    credentials: 'include',
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: JSON.stringify(body),
     cache: 'no-store',
   })
   if (!res.ok) {
-    if (res.status === 401 && url !== 'auth/login') location.reload()
+    if (res.status === 401 && url !== 'auth/login' && url !== 'auth/session') location.reload()
     const msg = (await res.json().catch(() => ({}))).message
     throw Error(
       res.status === 429

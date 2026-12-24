@@ -112,20 +112,30 @@ function Login({ ready, setup, localSetup }: Pick<Session, 'ready' | 'setup' | '
   const login = useMutation({
     mutationFn: async (form: FormData) => {
       const password = String(form.get('password') || '')
+      const username = String(form.get(registering ? 'email' : 'username') || '').trim()
       if (registering) {
-        const email = String(form.get('email') || '').trim()
         const name = String(form.get('name') || '').trim()
         const device = {
           provider: deviceProvider,
           apiKey: String(form.get('apiKey') || '').trim() || undefined,
         }
-        await api('auth/register', 'POST', { name, email, password, device })
-        return api('auth/login', 'POST', { username: email, password })
+        await api('auth/register', 'POST', { name, email: username, password, device })
       }
-      return api('auth/login', 'POST', { username: form.get('username'), password })
+      await api('auth/login', 'POST', { username, password })
+      const session = await api<Session>('auth/session')
+      if (!session.authenticated) {
+        throw new Error(
+          'El servidor aceptó tus datos, pero la sesión no se ha guardado. Comprueba la conexión HTTPS y los permisos de cookies de Cumbre.',
+        )
+      }
+      return session
     },
     gcTime: 0,
-    onSuccess: () => cache.invalidateQueries(),
+    onSuccess: async (session) => {
+      const queryKey = ['auth/session']
+      await cache.cancelQueries({ queryKey })
+      cache.setQueryData(queryKey, session)
+    },
   })
   return (
     <main className="gate">
