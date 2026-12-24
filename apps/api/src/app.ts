@@ -499,6 +499,10 @@ class Data {
 class App {}
 export async function createApp() {
   const app = await NestFactory.create(App, { logger: ['warn', 'error'] })
+  app.enableCors({
+    origin: new URL(env.WEB_URL).origin,
+    credentials: true,
+  })
   app.use(cookieParser(), helmet({ contentSecurityPolicy: false }))
   app.use((_req: unknown, res: import('express').Response, next: () => void) => {
     res.set('Cache-Control', 'private, no-store')
