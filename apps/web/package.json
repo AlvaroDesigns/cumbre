@@ -1,0 +1,32 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "name": "@cumbre/web",
+  "main": "index.js",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite --host 127.0.0.1 --port 3000",
+    "start": "vite preview --host 0.0.0.0 --port 3000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cumbre/types": "workspace:*",
+    "@cumbre/ui": "workspace:*",
+    "@tanstack/react-query": "^5",
+    "lucide-react": "^0.577.0",
+    "motion": "^12",
+    "react": "^19.2",
+    "react-dom": "^19.2",
+    "recharts": "^3",
+    "wouter": "^3.13.0",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tailwindcss": "^4",
+    "vite": "^8.4.6"
+  }
+}

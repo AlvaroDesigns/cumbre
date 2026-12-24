@@ -1,0 +1,135 @@
+import {useState} from 'react'
+import {Bar,BarChart,CartesianGrid,Line,LineChart,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts'
+import {Bike,Wind,HeartPulse,ChartSpline,Trophy,Gauge,Scale,Flame,Target,Zap,Activity,Moon} from 'lucide-react'
+import {Button} from '@cumbre/ui'
+import {distances,shift,today, type Performance} from '@cumbre/types'
+import {useMutation,useQueryClient} from '@tanstack/react-query'
+import {Pending,useData,num,date,api,meta,Select,duration,Modal} from './shared'
+export const cyan='#64e5ff',violet='#b3a0ff',pink='#ff9aac',lime='#c3ef89'
+const names:Record<string,string>={generic:'General',cycling:'Ciclismo',rowing:'Remo'}
+const colors:Record<string,string>={generic:violet,cycling:cyan,rowing:lime}
+export const tooltip={background:'#11213b',border:'1px solid #ffffff25',borderRadius:13,color:'#fff'}
+export function usePerformance(){return useData<Performance>('performance/summary')}
+export function clock(seconds:number){
+ const s=Math.round(seconds)
+ return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map((n,i)=>i?String(n).padStart(2,'0'):n).join(':')
+}
+export const pace=(seconds:number,meters:number)=>clock(seconds*1000/meters).replace(/^0:/,'')+' /km'
+type Series={field:string;name:string;color:string}
+export function History({points,series,target,unit=''}:{points:{day:string}[];series:Series[];target?:number|null;unit?:string}){
+ if(!points.length)return <p className="no-chart">Sin mediciones en este periodo</p>
+ return <><div className="chart-key">{series.map(s=><span key={s.field}><i style={{background:s.color}}/>{s.name}</span>)}</div>
+ <div className="history"><ResponsiveContainer width="100%" height="100%"><LineChart data={points.map(p=>({...p,stamp:Date.parse(p.day)}))} margin={{top:10,right:22,left:-12,bottom:3}}>
+ <CartesianGrid vertical={false} stroke="#ffffff20" strokeDasharray="3 5"/>
+ <XAxis type="number" domain={['dataMin','dataMax']} dataKey="stamp" tick={{fill:'#cbd5e1',fontSize:11}} tickFormatter={v=>date(new Date(v).toISOString())} tickLine={false} axisLine={false} tickMargin={10} minTickGap={20}/>
+ <YAxis tick={{fill:'#cbd5e1',fontSize:11}} domain={[(v:number)=>Math.floor(v)-1,(v:number)=>Math.ceil(v)+1]} tickLine={false} axisLine={false} width={51} tickFormatter={v=>num(v,1)}/>
+ <Tooltip labelFormatter={v=>date(new Date(Number(v)).toISOString(),{dateStyle:'medium'})} formatter={v=>num(Number(v),1)+unit} contentStyle={tooltip}/>
+ {target!=null&&<ReferenceLine y={target} stroke={lime} strokeDasharray="5 6" ifOverflow="extendDomain"/>}
+ {series.map(s=><Line key={s.field} dataKey={s.field} name={s.name} connectNulls stroke={s.color} strokeWidth={2.5} dot={points.length>80?false:{r:3,strokeWidth:1,fill:s.color}} isAnimationActive={false}/>)}
+ </LineChart></ResponsiveContainer></div></>
+}
+export function ZonesCard({data}:{data:Performance}){
+ const options=[...new Set(['running','cycling',...Object.keys(data.zoneTimes)])]
+ const [sport,choose]=useState(options.find(s=>data.zoneTimes[s]?.some(n=>n))??'running')
+ const times=data.zoneTimes[sport]??[]
+ const specific=data.zones.find(z=>z.sport===sport.toUpperCase())
+ const config=specific??data.zones.find(z=>z.sport==='DEFAULT')
+ const total=times.reduce<number>((s,n)=>s+(n??0),0)
+ return <section className="glass zones"><div className="between flex-wrap"><h2><HeartPulse/>Zonas cardíacas</h2><Select label="Deporte de las zonas" value={sport} set={choose}>{options.map(s=><option key={s} value={s}>{meta(s)[0]}</option>)}</Select></div>
+ <div className="big-measure">{total?duration(total):'—'}</div>
+ <small>Tiempo acumulado · Todo el historial</small>
+ <div className="zone-array">{[cyan,lime,'#ffda79','#ffad7d',pink].map((color,i)=>{
+ const floor=config?.floors[i],next=config?.floors[i+1],top=next?next-1:config?.max
+ const n=times[i]
+ return <div key={i}><strong style={{color}}>Z{i+1}</strong><span>{floor?(top?floor+'–'+top:floor+'+')+' ppm':'—'}</span><div className="track"><div style={{background:color,width:(total&&n?n*100/total:0)+'%'}}/></div><span title={n!=null?duration(n):'Sin datos'}>{n!=null&&total?num(n*100/total)+' %':'—'}</span></div>
+ })}</div>
+ <small>{config?'Límites actuales de Garmin · '+(specific?meta(sport)[0]:'Perfil general'):'Sin límites configurados'}{config?.threshold?' · Umbral '+config.threshold+' ppm':''}</small></section>
+}
+export function Fitness({data,from,compact=false}:{data:Performance;from:string;compact?:boolean}){
+ const [edit,set]=useState(false)
+ const cache=useQueryClient()
+ const mutation=useMutation({mutationFn:(targetCtl:number|null)=>api('performance/target','PATCH',{targetCtl}),onSuccess:()=>{set(false);void cache.invalidateQueries({queryKey:['performance/summary']})}})
+ const last=data.fitness.at(-1)
+ return <section className="glass"><div className="between flex-wrap"><h2><ChartSpline/>Evolución de la carga</h2><Button variant="outline" onClick={()=>set(true)}><Target size={16}/>{data.targetCtl?'Objetivo '+num(data.targetCtl,1):'Fijar objetivo'}</Button></div>
+ <div className="big-measure">{last?num(last.ctl,1):'—'} <small>CTL actual</small></div>
+ <History points={data.fitness.filter(p=>p.day>=from)} series={[{field:'ctl',name:'Fitness · CTL',color:cyan},...compact?[]:[{field:'atl',name:'Fatiga · ATL',color:pink}]]} target={data.targetCtl}/>
+ <small>Cálculo {data.coverage.known<data.coverage.total?'parcial ':''}con TSS de {data.coverage.known} de {data.coverage.total} actividades. Las sesiones sin TSS no aportan carga al cálculo.</small>
+ {edit&&<Modal title="Objetivo de fitness" close={()=>set(false)}><form onSubmit={e=>{e.preventDefault();const n=new FormData(e.currentTarget).get('ctl');mutation.mutate(n?Number(n):null)}}><label>CTL objetivo<input name="ctl" type="number" min=".1" max="500" step=".1" defaultValue={data.targetCtl??''}/></label><small>Deja el campo vacío para quitar la línea de objetivo.</small><Button disabled={mutation.isPending}>Guardar objetivo</Button>{mutation.error?.message}</form></Modal>}
+ </section>
+}
+function acwrLabel(ratio:number){
+ if(ratio<0.8)return ['Carga baja',cyan] as const
+ if(ratio<=1.3)return ['Rango óptimo',lime] as const
+ if(ratio<=1.5)return ['Carga alta','#ffda79'] as const
+ return ['Riesgo sobrecarga',pink] as const
+}
+export function Kpis(){
+ const {data,error}=usePerformance()
+ const [days,set]=useState('90')
+ if(!data)return <Pending error={error}/>
+ const from=days==='all'?'1900-01-01':shift(today(),1-Number(days))
+ const points=new Map<string,{day:string}&Record<string,string|number>>()
+ for(const o of data.oxygen)if(o.day>=from)points.set(o.day,{...points.get(o.day),day:o.day,[o.metric]:o.value})
+ const last=data.fitness.at(-1)
+ const acwr=last&&last.ctl>0?last.atl/last.ctl:null
+ const acwrInfo=acwr!=null?acwrLabel(acwr):null
+ const keys=['generic','cycling',...(data.oxygen.some(o=>o.metric==='rowing')?['rowing']:[])]
+ const teRows=data.trainingEffect.filter(t=>t.day>=from)
+ const avgTe=(field:'aerobic'|'anaerobic')=>{
+  const vals=teRows.map(t=>t[field]).filter((v):v is number=>v!=null)
+  return vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:null
+ }
+ const aerobicAvg=avgTe('aerobic'),anaerobicAvg=avgTe('anaerobic')
+ const lthr=data.zones.find(z=>z.sport==='RUNNING')?.threshold??data.zones.find(z=>z.threshold)?.threshold??null
+ const wkg=data.profile&&data.profile.weight>0?data.profile.ftp/data.profile.weight:null
+ const baseRecord=data.records.find(r=>r.meters===5000)??data.records.find(r=>r.meters===10000)??data.records[0]??null
+ const predict=(meters:number)=>baseRecord?baseRecord.seconds*Math.pow(meters/baseRecord.meters,1.06):null
+ const h=data.health
+ const hasHealth=h&&(h.restHR!=null||h.hrv!=null||h.sleepScore!=null||h.bodyBattery!=null)
+ return <div className="stack kpis">
+ <div className="stats">
+ {keys.slice(0,2).map(key=>{
+ const all=data.oxygen.filter(o=>o.metric===key)
+ const current=all.at(-1),prev=all.at(-2),delta=current&&prev?current.value-prev.value:null
+ const Icon=key==='generic'?Wind:Bike
+ return <section className="glass stat" key={key}><div className="flex items-center gap-2"><Icon size={20} color={colors[key]}/>VO₂ máx. · {names[key]}</div><strong>{current?num(current.value,1):'—'} <em>ml/kg/min</em></strong><small>{current?date(current.day,{dateStyle:'medium'}):'No disponible'}{delta!==null&&<span className={delta<0?'negative':'positive'}> · {delta>0?'+':''}{num(delta,1)}</span>}</small></section>
+ })}
+ <section className="glass stat"><div className="flex gap-2 items-center"><Flame color={pink} size={19}/>Fatiga · ATL / ACWR</div><strong>{last?num(last.atl,1):'—'} {acwr!=null&&<em>· {num(acwr,2)}</em>}</strong><small>{acwrInfo?<span style={{color:acwrInfo[1]}}>{acwrInfo[0]}</span>:'Carga aguda · 7 días'} · CTL {last?num(last.ctl,1):'—'}</small></section>
+ <section className="glass stat"><div className="flex gap-2 items-center"><Scale color={lime} size={19}/>Forma · TSB</div><strong>{last==null?'—':num(last.balance,1)}</strong><small>CTL − ATL · TSS {data.coverage.known<data.coverage.total?'parcial':'Garmin'}</small></section>
+ </div>
+
+ <div className="stats">
+ <section className="glass stat"><div className="flex gap-2 items-center"><Activity color={cyan} size={19}/>Training Effect · Aeróbico</div><strong>{aerobicAvg==null?'—':num(aerobicAvg,1)} <em>/ 5.0</em></strong><small>Media en {teRows.filter(t=>t.aerobic!=null).length} sesiones</small></section>
+ <section className="glass stat"><div className="flex gap-2 items-center"><Zap color={violet} size={19}/>Training Effect · Anaeróbico</div><strong>{anaerobicAvg==null?'—':num(anaerobicAvg,1)} <em>/ 5.0</em></strong><small>Media en {teRows.filter(t=>t.anaerobic!=null).length} sesiones</small></section>
+ <section className="glass stat"><div className="flex gap-2 items-center"><HeartPulse color={pink} size={19}/>Umbral · LTHR / FTP</div><strong>{lthr!=null?lthr:'—'} <em>ppm</em></strong><small>{data.profile?`FTP ${data.profile.ftp} W (${num(wkg??0,2)} W/kg)`:'Perfil de atleta'}</small></section>
+ <section className="glass stat"><div className="flex gap-2 items-center"><Moon color={lime} size={19}/>Recuperación · Connect+</div><strong>{h.bodyBattery!=null?num(h.bodyBattery):h.sleepScore!=null?num(h.sleepScore):h.hrv!=null?num(h.hrv):'—'} {h.hrv!=null&&h.bodyBattery==null&&<em>ms</em>}</strong><small>{hasHealth?[h.restHR!=null&&`FCR ${num(h.restHR)}`,h.hrv!=null&&`HRV ${num(h.hrv)} ms`,h.sleepScore!=null&&`Sueño ${num(h.sleepScore)}`].filter(Boolean).join(' · '):'Sin datos biométricos sincronizados'}</small></section>
+ </div>
+
+ <div className="columns"><section className="glass"><div className="between flex-wrap"><h2><Gauge/>Evolución del VO₂ máx.</h2><Select label="Periodo de gráficas" value={days} set={set}>{[30,90,365].map(n=><option key={n} value={n}>{n} días</option>)}<option value="all">Todo</option></Select></div>
+ <History points={Array.from(points.values())} series={keys.map(key=>({field:key,name:names[key],color:colors[key]}))} unit=" ml/kg/min"/>
+ <small>Estimaciones de Garmin · Variación respecto a la lectura anterior. El perfil general puede incluir distintas disciplinas.</small></section>
+ <ZonesCard data={data}/></div>
+
+ <div className="columns"><Fitness data={data} from={from}/><section className="glass"><h2><Trophy/>Mejores parciales y predicción</h2>
+ <p className="mb-4 mt-2">Running · Récords Garmin {baseRecord?'y estimación Riegel':''}</p>
+ {distances.map((m,i)=>{
+ const mark=data.records.find(r=>r.meters===m)
+ const est=predict(m)
+ return <div className="record-line" key={m}><span>{['1 km','5 km','10 km','Media maratón','Maratón'][i]}<small>{mark?date(mark.day,{dateStyle:'medium'}):est?'Predicción Riegel':'Sin registro'}</small></span><div className="text-right"><strong>{mark?clock(mark.seconds):est?'~'+clock(est):'—'}</strong>{mark&&est&&Math.abs(mark.meters-baseRecord!.meters)>100&&<small>Est. {clock(est)}</small>}</div></div>
+ })}
+ <small>Parciales más rápidos comunicados por Garmin. Las predicciones se calculan con la fórmula de Riegel.</small></section></div>
+
+ {teRows.length>0&&<section className="glass"><h2><Zap/>Training Effect por sesión</h2>
+ <div className="chart-key"><span><i style={{background:cyan}}/>Aeróbico</span><span><i style={{background:violet}}/>Anaeróbico</span></div>
+ <div className="history"><ResponsiveContainer width="100%" height="100%"><BarChart data={teRows.slice(-24)} margin={{top:10,right:16,left:-16,bottom:0}}>
+ <CartesianGrid vertical={false} stroke="#ffffff20" strokeDasharray="3 5"/>
+ <XAxis dataKey="day" tickFormatter={v=>date(v)} tick={{fill:'#cbd5e1',fontSize:11}} tickLine={false} axisLine={false} minTickGap={16}/>
+ <YAxis domain={[0,5]} tick={{fill:'#cbd5e1',fontSize:11}} tickLine={false} axisLine={false} width={40}/>
+ <Tooltip labelFormatter={v=>date(String(v),{dateStyle:'medium'})} contentStyle={tooltip} cursor={false}/>
+ <Bar dataKey="aerobic" name="Aeróbico" fill={cyan} radius={[4,4,0,0]} isAnimationActive={false}/>
+ <Bar dataKey="anaerobic" name="Anaeróbico" fill={violet} radius={[4,4,0,0]} isAnimationActive={false}/>
+ </BarChart></ResponsiveContainer></div>
+ <small>Últimas {Math.min(24,teRows.length)} sesiones con Training Effect de Garmin (escala 0–5).</small>
+ </section>}
+ </div>
+}

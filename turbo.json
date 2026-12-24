@@ -1,0 +1,32 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
+      "env": ["NEXT_PUBLIC_API_URL", "API_INTERNAL_URL"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "dev": {
+      "dependsOn": ["^build"],
+      "persistent": true,
+      "cache": false,
+      "passThroughEnv": [
+        "PORT",
+        "DEMO_MODE",
+        "SESSION_SECRET",
+        "GARMIN_API_KEY",
+        "GARMIN_SYNC_*",
+        "NEXT_PUBLIC_WEB_URL",
+        "API_INTERNAL_URL",
+        "DATABASE_URL",
+        "ATHLETE_NAME"
+      ]
+    },
+    "@cumbre/database#build": {
+      "cache": false
+    }
+  }
+}

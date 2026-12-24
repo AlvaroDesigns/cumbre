@@ -1,0 +1,10 @@
+.git
+**/.env*
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/*.tsbuildinfo
+**/*.log
+**/*.dump
+qa

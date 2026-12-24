@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "name": "@cumbre/garmin",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cumbre/types": "workspace:*",
+    "@garmin/fitsdk": "^21.223.0",
+    "fflate": "^0.8.4",
+    "zod": "^4"
+  }
+}

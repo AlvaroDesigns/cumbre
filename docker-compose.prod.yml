@@ -1,0 +1,73 @@
+x-api: &api
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  environment: &db-env
+    DATABASE_URL: postgresql://cumbre:${POSTGRES_PASSWORD:?required}@db:5432/cumbre
+  networks: [private]
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cumbre
+      POSTGRES_USER: cumbre
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cumbre -d cumbre"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  migrate:
+    <<: *api
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["pnpm","--filter","@cumbre/database","migrate"]
+    restart: "no"
+  api:
+    <<: *api
+    networks: [private,default]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      <<: *db-env
+      TZ: Europe/Madrid
+      NEXT_PUBLIC_WEB_URL: ${NEXT_PUBLIC_WEB_URL:?required}
+      ATHLETE_NAME: ${ATHLETE_NAME:-Álvaro}
+      SESSION_SECRET: ${SESSION_SECRET:?required}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      GARMIN_API_KEY: ${GARMIN_API_KEY:-}
+      GARMIN_SYNC_ENABLED: ${GARMIN_SYNC_ENABLED:-true}
+      GARMIN_SYNC_INTERVAL_MINUTES: ${GARMIN_SYNC_INTERVAL_MINUTES:-30}
+      GARMIN_SYNC_START_DATE: ${GARMIN_SYNC_START_DATE:-2026-01-01}
+    healthcheck:
+      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+networks:
+  private:
+    internal: true
+volumes:
+  pgdata:

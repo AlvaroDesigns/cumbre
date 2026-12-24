@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "name": "@cumbre/database",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "scripts": {
+    "generate": "prisma generate",
+    "build": "prisma generate",
+    "migrate": "node migrate.mjs"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0",
+    "prisma": "6.19.0"
+  }
+}

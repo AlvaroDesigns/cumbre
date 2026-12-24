@@ -1,0 +1,310 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  username                 String?
+  email                    String?
+  name                     String?
+  passwordHash             String?
+  strength                 StrengthWorkout[]
+  competitionRows          Competition[]
+  goalRows                 Goal[]
+  personalRecordRows       PersonalRecord[]
+  powerRecordRows          PowerRecord[]
+  performanceMetricRows    PerformanceMetric[]
+  trainingLoadRows         TrainingLoad[]
+  heartRateVariabilityRows HeartRateVariability[]
+  sleepRecordRows          SleepRecord[]
+  dailyHealthRows          DailyHealth[]
+  id                       String                 @id
+  sessions                 Session[]
+  profile                  AthleteProfile?
+  settings                 UserSettings?
+  integrations             Integration[]
+  logs                     SyncLog[]
+  activities               Activity[]
+  plans                    TrainingPlan[]
+  workouts                 PlannedWorkout[]
+}
+
+model AthleteProfile {
+  userId       String  @id
+  user         User    @relation(fields: [userId], references: [id])
+  weight       Float   @default(65)
+  height       Float   @default(165)
+  age          Int     @default(36)
+  ftp          Int     @default(240)
+  ftpEstimated Boolean @default(true)
+}
+
+model UserSettings {
+  targetCtl      Float?
+  deviceProvider String  @default("garmin")
+  deviceModel    String?
+  userId         String  @id
+  user           User    @relation(fields: [userId], references: [id])
+  timezone       String  @default("Europe/Madrid")
+}
+
+model Session {
+  hash    String   @id
+  userId  String
+  user    User     @relation(fields: [userId], references: [id])
+  expires DateTime @db.Timestamptz
+
+  @@index([expires])
+}
+
+model Integration {
+  zones         Json?
+  insightsSince String?
+  apiKey        String?
+  deviceModel   String?
+  userId        String
+  user          User      @relation(fields: [userId], references: [id])
+  provider      String
+  lastSuccess   DateTime? @db.Timestamptz
+  since         String?
+
+  @@id([userId, provider])
+}
+
+model SyncLog {
+  id       String    @id @default(cuid())
+  userId   String
+  user     User      @relation(fields: [userId], references: [id])
+  started  DateTime  @default(now()) @db.Timestamptz
+  finished DateTime? @db.Timestamptz
+  status   String
+  kind     String
+  count    Int       @default(0)
+  error    String?
+
+  @@index([userId, started])
+}
+
+model Activity {
+  insights       Json?
+  strengthDetail StrengthWorkout?
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id])
+  provider       String
+  externalId     String
+  start          DateTime         @db.Timestamptz
+  day            String           @db.VarChar(10)
+  localTime      String
+  title          String
+  sport          String
+  subtype        String
+  seconds        Float?
+  meters         Float?
+  elevation      Float?
+  calories       Float?
+  heartRate      Float?
+  maxHR          Float?
+  speed          Float?
+  power          Float?
+  load           Float?
+  tss            Float?
+  laps           ActivityLap[]
+  streams        ActivityStream[]
+
+  @@unique([userId, provider, externalId])
+  @@index([userId, day])
+  @@index([userId, sport, day])
+}
+
+model ActivityLap {
+  activityId String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  lap        Int
+  metrics    Json
+
+  @@id([activityId, lap])
+}
+
+model ActivityStream {
+  activityId String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  metric     String
+  samples    Bytes
+
+  @@id([activityId, metric])
+}
+
+model TrainingPlan {
+  fromDay  String?
+  toDay    String?
+  id       String           @id @default(cuid())
+  userId   String
+  user     User             @relation(fields: [userId], references: [id])
+  name     String
+  workouts PlannedWorkout[]
+
+  @@index([userId])
+}
+
+model PlannedWorkout {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id])
+  planId    String?
+  plan      TrainingPlan? @relation(fields: [planId], references: [id])
+  day       String
+  title     String
+  sport     String
+  minutes   Int
+  completed Boolean       @default(false)
+
+  @@index([userId, day])
+}
+
+model StrengthWorkout {
+  activityId String?       @unique
+  activity   Activity?     @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id])
+  day        String
+  sets       ExerciseSet[]
+
+  @@index([userId, day])
+}
+
+model Exercise {
+  id      String        @id @default(cuid())
+  name    String
+  muscles MuscleGroup[]
+  sets    ExerciseSet[]
+}
+
+model MuscleGroup {
+  id        String     @id
+  exercises Exercise[]
+}
+
+model ExerciseSet {
+  muscle     String?
+  id         String          @id @default(cuid())
+  workoutId  String
+  workout    StrengthWorkout @relation(fields: [workoutId], references: [id])
+  exerciseId String
+  exercise   Exercise        @relation(fields: [exerciseId], references: [id])
+  reps       Int
+  kg         Float
+}
+
+model DailyHealth {
+  id          String @id @default(cuid())
+  userId      String
+  user        User   @relation(fields: [userId], references: [id])
+  day         String
+  restHR      Float?
+  weight      Float?
+  stress      Float?
+  bodyBattery Float?
+
+  @@index([userId, day])
+}
+
+model SleepRecord {
+  id      String @id @default(cuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  day     String
+  seconds Int?
+  score   Int?
+  phases  Json?
+
+  @@index([userId, day])
+}
+
+model HeartRateVariability {
+  id           String @id @default(cuid())
+  userId       String
+  user         User   @relation(fields: [userId], references: [id])
+  day          String
+  nightAverage Float?
+
+  @@index([userId, day])
+}
+
+model TrainingLoad {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  day    String
+  ctl    Float?
+  atl    Float?
+  tss    Float?
+
+  @@index([userId, day])
+}
+
+model PerformanceMetric {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  day    String
+  metric String
+  value  Float
+  source String
+
+  @@index([userId, day])
+}
+
+model PowerRecord {
+  id      String @id @default(cuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  day     String
+  seconds Int
+  watts   Float
+
+  @@index([userId, day])
+}
+
+model PersonalRecord {
+  id      String @id @default(cuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  day     String
+  meters  Int
+  seconds Float
+
+  @@index([userId, day])
+}
+
+model Goal {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  day    String
+  title  String
+  target Float
+  unit   String
+
+  @@index([userId, day])
+}
+
+model Competition {
+  id            String @id @default(cuid())
+  userId        String
+  user          User   @relation(fields: [userId], references: [id])
+  day           String
+  title         String
+  sport         String
+  meters        Float
+  targetSeconds Int?
+  actualSeconds Int?
+  priority      Int
+
+  @@index([userId, day])
+}

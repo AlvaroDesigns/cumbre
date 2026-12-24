@@ -1,0 +1,41 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "name": "@cumbre/api",
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js",
+    "mcp": "node dist/mcp.js",
+    "dev": "pnpm --filter @cumbre/database migrate && tsx watch --include ../../.env src/main.ts",
+    "test": "tsc && node --test dist/*.test.js"
+  },
+  "dependencies": {
+    "@cumbre/database": "workspace:*",
+    "@cumbre/garmin": "workspace:*",
+    "@cumbre/types": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-express": "^11",
+    "@nestjs/schedule": "^6",
+    "@nestjs/swagger": "^11",
+    "@nestjs/throttler": "^6",
+    "cookie-parser": "^1",
+    "dotenv": "^17",
+    "helmet": "^8",
+    "luxon": "^3",
+    "pg": "^8",
+    "reflect-metadata": "^0.2",
+    "rxjs": "^7",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1",
+    "@types/express": "^5",
+    "@types/luxon": "^3",
+    "@types/pg": "^8",
+    "tsx": "^4"
+  }
+}

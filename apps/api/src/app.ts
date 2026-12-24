@@ -1,0 +1,535 @@
+import 'reflect-metadata'
+import { DateTime } from 'luxon'
+import {
+  Inject,
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Module,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+  HttpCode,
+} from '@nestjs/common'
+import type { Response } from 'express'
+import { APP_GUARD, NestFactory } from '@nestjs/core'
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler'
+import { ScheduleModule } from '@nestjs/schedule'
+import { SwaggerModule, DocumentBuilder, ApiCookieAuth, ApiQuery, ApiBody } from '@nestjs/swagger'
+import cookieParser from 'cookie-parser'
+import helmet from 'helmet'
+import { z } from 'zod'
+import { filter, plan, profile, daySchema, shift, span, today, sports, deviceSetupSchema, zoneSchema } from '@cumbre/types'
+import { Db } from './db'
+import { Auth, Guard, type AuthedRequest } from './auth'
+import { env, provider, userId, demo } from './config'
+import { decryptSecret, encryptSecret } from './crypto'
+import { stravaOrigin, parseActivityFile } from '@cumbre/garmin'
+const uid = (req: AuthedRequest) => req.userId ?? userId
+import { aggregate } from './summary'
+import {InsightsController} from './insights'
+import { Sync } from './sync'
+import { AiController } from './modules/ai/ai.controller'
+import { AiService } from './modules/ai/ai.service'
+function parse<T>(schema: z.ZodType<T>, val: unknown) {
+  const result = schema.safeParse(val)
+  if (!result.success) throw new BadRequestException('Comprueba los datos y las fechas')
+  return result.data
+}
+function range(q: Record<string, string>) {
+  return parse(filter, { from: today().slice(0, 4) + '-01-01', to: today(), ...q })
+}
+function selection(q: Record<string, string>, id = userId) {
+  const { from, to, sport } = range(q)
+  return { userId: id, sport, day: { gte: from, lte: to } }
+}
+const orderBy = [{ day: 'desc' as const }, { localTime: 'desc' as const }, { id: 'desc' as const }]
+const patch = plan.partial().extend({ completed: z.boolean().optional() }).strict()
+@ApiCookieAuth()
+@Controller()
+class Data {
+  constructor(
+    @Inject(Db) private db: Db,
+    @Inject(Sync) private sync: Sync,
+  ) {}
+  @Get('healthz') async health() {
+    await this.db.$queryRaw`SELECT 1`
+    return { ok: true }
+  }
+  @Get('profile') getProfile(@Req() req: AuthedRequest) {
+    return this.db.athleteProfile.findUniqueOrThrow({ where: { userId: uid(req) } })
+  }
+  @ApiBody({ schema: z.toJSONSchema(profile) as object })
+  @Patch('profile')
+  updateProfile(@Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.db.athleteProfile.update({ where: { userId: uid(req) }, data: parse(profile, body) })
+  }
+  private async summary(q: Record<string, string>, id = userId) {
+    const { from, to, sport } = range(q)
+    const all = await this.db.activity.findMany({
+      where: { userId: id, sport, day: { gte: shift(from, -span(from, to)), lte: to } },
+      orderBy,
+    })
+    return aggregate(all, from, to)
+  }
+  @Get('dashboard/summary') async dashboard(@Req() req: AuthedRequest, @Query() q: Record<string, string>) {
+    const id = uid(req)
+    const data = await this.summary(q, id)
+    const goals = await this.db.goal.findMany({ where: { userId: id, day: { gte: today() } } })
+    const events = await this.db.competition.findMany({
+      where: { userId: id, day: { gte: today() } },
+      orderBy: { day: 'asc' },
+      take: 4,
+    })
+    return { ...data, goals, events }
+  }
+  @Get('dashboard/yearly') async yearly(@Req() req: AuthedRequest, @Query() q: Record<string, string>) {
+    return (await this.summary(q, uid(req))).daily
+  }
+  @Get('dashboard/sports') async sports(@Req() req: AuthedRequest, @Query() q: Record<string, string>) {
+    return (await this.summary(q, uid(req))).sports
+  }
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @Get('activities')
+  async activities(@Req() req: AuthedRequest, @Query() q: Record<string, string>) {
+    const page = parse(z.coerce.number().int().min(1).max(100000), q.page ?? 1)
+    const search = parse(z.string().max(120), q.search ?? '')
+    const where = { ...selection(q, uid(req)), title: { contains: search, mode: 'insensitive' as const } }
+    const [items, total] = await this.db.$transaction([
+      this.db.activity.findMany({ where, orderBy, skip: (page - 1) * 20, take: 20 }),
+      this.db.activity.count({ where }),
+    ])
+    return { items, total, page }
+  }
+  @Get('activities/:id') async detail(@Req() req: AuthedRequest, @Param('id') id: string) {
+    const row = await this.db.activity.findFirst({ where: { id, userId: uid(req) } })
+    if (!row) throw new NotFoundException()
+    return row
+  }
+  @Get('activities/:id/laps') async laps(@Req() req: AuthedRequest, @Param('id') id: string) {
+    const row = await this.detail(req, id)
+    const existing = await this.db.activityLap.findMany({ where: { activityId: id }, orderBy: { lap: 'asc' } })
+    if (existing.length) return existing
+    if (row.provider === 'garmin' && row.externalId) {
+      const fetched = await this.sync.fetchActivityLaps(row.externalId, uid(req))
+      if (fetched.length) {
+        await this.db.activityLap.createMany({
+          data: fetched.map((l) => ({ activityId: id, lap: l.lap, metrics: l })),
+          skipDuplicates: true,
+        })
+        return this.db.activityLap.findMany({ where: { activityId: id }, orderBy: { lap: 'asc' } })
+      }
+    }
+    if (row.provider === 'demo' && row.meters && row.seconds && row.meters >= 1000) {
+      const count = Math.min(25, Math.max(1, Math.floor(row.meters / 1000)))
+      const avgSec = row.seconds / (row.meters / 1000)
+      const baseHr = row.heartRate ?? 145
+      return Array.from({ length: count }, (_, i) => {
+        const factor = 0.96 + 0.08 * Math.sin(i * 1.1)
+        const sec = Math.round(avgSec * factor)
+        return {
+          activityId: id,
+          lap: i + 1,
+          metrics: {
+            lap: i + 1,
+            meters: 1000,
+            seconds: sec,
+            speed: 1000 / sec,
+            heartRate: Math.round(baseHr - 6 + (i / count) * 14),
+            maxHR: Math.round(baseHr + 10 + (i / count) * 12),
+            elevation: row.elevation ? Math.round(row.elevation / count) : null,
+            power: row.power ? Math.round(row.power * factor) : null,
+            cadence: null,
+            calories: null,
+          },
+        }
+      })
+    }
+    return []
+  }
+  @Get('activities/:id/streams') async streams(@Req() req: AuthedRequest, @Param('id') id: string) {
+    await this.detail(req, id)
+    return this.db.activityStream.findMany({ where: { activityId: id } })
+  }
+  @Get('activities/:id/full') async full(@Req() req: AuthedRequest, @Param('id') id: string) {
+    const user = uid(req)
+    const activity = await this.detail(req, id)
+    let laps = await this.laps(req, id)
+    const [streams, integration, profile] = await Promise.all([
+      this.db.activityStream.findMany({ where: { activityId: id } }),
+      this.db.integration.findFirst({ where: { userId: user, provider: { in: ['garmin', provider] } } }),
+      this.db.athleteProfile.findUnique({ where: { userId: user }, select: { ftp: true } }),
+    ])
+    const readStream = <T>(metric: string): T | null => {
+      const row = streams.find((s) => s.metric === metric)
+      if (!row) return null
+      try {
+        return JSON.parse(Buffer.from(row.samples).toString('utf8')) as T
+      } catch {
+        return null
+      }
+    }
+    let summary = readStream<Record<string, number | string | null>>('summary')
+    let series = readStream<Record<string, number | null>[]>('series')
+    const emptySummary = !summary || Object.values(summary).every((v) => v == null)
+    if ((emptySummary || !series?.length || !laps.length) && activity.provider === 'garmin' && activity.externalId) {
+      const fetched = await this.sync.fetchActivityDetails(activity.externalId, user)
+      if (fetched.summary) {
+        summary = fetched.summary
+        await this.db.activityStream.upsert({
+          where: { activityId_metric: { activityId: id, metric: 'summary' } },
+          create: { activityId: id, metric: 'summary', samples: Buffer.from(JSON.stringify(summary)) },
+          update: { samples: Buffer.from(JSON.stringify(summary)) },
+        })
+      }
+      if (fetched.series.length) {
+        series = fetched.series
+        await this.db.activityStream.upsert({
+          where: { activityId_metric: { activityId: id, metric: 'series' } },
+          create: { activityId: id, metric: 'series', samples: Buffer.from(JSON.stringify(series)) },
+          update: { samples: Buffer.from(JSON.stringify(series)) },
+        })
+      }
+      if (fetched.laps.length && !laps.length) {
+        await this.db.activityLap.createMany({
+          data: fetched.laps.map((l) => ({ activityId: id, lap: l.lap, metrics: l })),
+          skipDuplicates: true,
+        })
+        laps = await this.db.activityLap.findMany({ where: { activityId: id }, orderBy: { lap: 'asc' } })
+      }
+    }
+    const zones = zoneSchema.safeParse(integration?.zones).data ?? []
+    const zoneConfig =
+      zones.find((z) => z.sport === activity.sport.toUpperCase()) ??
+      zones.find((z) => z.sport === 'DEFAULT') ??
+      null
+    if (activity.provider === 'demo' && activity.seconds) {
+      const points = 48
+      const totalSec = activity.seconds
+      const totalDist = activity.meters ?? 0
+      const baseHr = activity.heartRate ?? 145
+      const baseSpeed = activity.speed ?? (totalDist > 0 ? totalDist / totalSec : 3.2)
+      const elevGain = activity.elevation ?? 40
+      series ??= Array.from({ length: points }, (_, i) => {
+        const frac = i / (points - 1)
+        const wave = Math.sin(frac * Math.PI * 3)
+        return {
+          t: Math.round(totalSec * frac),
+          meters: totalDist ? Math.round(totalDist * frac) : null,
+          hr: Math.round(baseHr - 12 + frac * 20 + wave * 6),
+          speed: baseSpeed ? Number((baseSpeed * (0.94 + 0.1 * Math.cos(frac * Math.PI * 4))).toFixed(2)) : null,
+          elevation: Math.round(45 + elevGain * (0.5 + 0.5 * Math.sin(frac * Math.PI * 1.5))),
+          cadence: activity.sport === 'running' ? Math.round(172 + wave * 5) : activity.sport === 'cycling' ? Math.round(86 + wave * 6) : null,
+          power: activity.power ? Math.round(activity.power * (0.92 + 0.14 * wave)) : null,
+        }
+      })
+      summary ??= {
+        movingSeconds: Math.round(totalSec * 0.97),
+        elapsedSeconds: Math.round(totalSec),
+        elevationLoss: elevGain ? Math.round(elevGain * 0.92) : null,
+        minElevation: 42,
+        maxElevation: Math.round(45 + elevGain),
+        maxSpeed: baseSpeed ? Number((baseSpeed * 1.24).toFixed(2)) : null,
+        maxPower: activity.power ? Math.round(activity.power * 1.45) : null,
+        normalizedPower: activity.power ? Math.round(activity.power * 1.06) : null,
+        intensityFactor: activity.power ? 0.84 : null,
+        avgCadence: activity.sport === 'running' ? 174 : activity.sport === 'cycling' ? 87 : null,
+        maxCadence: activity.sport === 'running' ? 188 : activity.sport === 'cycling' ? 104 : null,
+        strideLength: activity.sport === 'running' ? 112 : null,
+        groundContactTime: activity.sport === 'running' ? 248 : null,
+        verticalOscillation: activity.sport === 'running' ? 8.6 : null,
+        verticalRatio: activity.sport === 'running' ? 7.7 : null,
+        moderateMinutes: Math.round(totalSec / 120),
+        vigorousMinutes: Math.round(totalSec / 90),
+        steps: activity.sport === 'running' || activity.sport === 'walking' ? Math.round((totalSec / 60) * 168) : null,
+      }
+    }
+    const aiAnalysis = readStream<{ text: string; provider: string; model: string }>('ai_analysis')
+    return { activity, laps, summary, series: series ?? [], zoneConfig, ftp: profile?.ftp ?? null, aiAnalysis }
+  }
+  @Get('calendar') async calendar(@Req() req: AuthedRequest, @Query() q: Record<string, string>) {
+    const where = selection(q, uid(req))
+    return {
+      activities: await this.db.activity.findMany({ where, orderBy }),
+      plans: await this.db.plannedWorkout.findMany({ where, orderBy: { day: 'asc' } }),
+    }
+  }
+  @ApiBody({ schema: z.toJSONSchema(plan) as object })
+  @Post('calendar/workouts')
+  create(@Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.db.plannedWorkout.create({ data: { userId: uid(req), ...parse(plan, body) } })
+  }
+  @ApiBody({ schema: z.toJSONSchema(patch) as object })
+  @Patch('calendar/workouts/:id')
+  async edit(@Req() req: AuthedRequest, @Param('id') id: string, @Body() body: unknown) {
+    const update = await this.db.plannedWorkout.updateMany({
+      where: { id, userId: uid(req) },
+      data: parse(patch, body),
+    })
+    if (!update.count) throw new NotFoundException()
+    return update
+  }
+  @Delete('calendar/workouts/:id') remove(@Req() req: AuthedRequest, @Param('id') id: string) {
+    return this.db.plannedWorkout.deleteMany({ where: { id, userId: uid(req) } })
+  }
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        day: { type: 'string', format: 'date' },
+        title: { type: 'string' },
+        minutes: { type: 'integer' },
+        sport: { enum: [...sports] },
+        km: { type: 'number' },
+      },
+    },
+  })
+  @Post('calendar/activities')
+  manual(@Req() req: AuthedRequest, @Body() body: unknown) {
+    const p = parse(
+      plan.extend({
+        day: daySchema.refine((d) => d <= today()),
+        km: z.number().min(0).max(5000).optional(),
+      }),
+      body,
+    )
+    return this.db.activity.create({
+      data: {
+        userId: uid(req),
+        externalId: crypto.randomUUID(),
+        provider: 'manual',
+        title: p.title,
+        day: p.day,
+        sport: p.sport,
+        subtype: p.sport,
+        seconds: p.minutes * 60,
+        meters: p.km === undefined ? null : p.km * 1000,
+        start: DateTime.fromISO(p.day + 'T12:00:00', { zone: 'Europe/Madrid' }).toJSDate(),
+        localTime: '',
+      },
+    })
+  }
+  @Get('integrations/garmin/status') status(@Req() req: AuthedRequest) {
+    return this.sync.status(uid(req))
+  }
+  @Get('integrations/garmin/logs') logs(@Req() req: AuthedRequest) {
+    return this.sync.logs(uid(req))
+  }
+  @HttpCode(202) @Post('integrations/garmin/sync') run(@Req() req: AuthedRequest) {
+    return this.sync.start('manual', uid(req))
+  }
+  @HttpCode(202) @Post('integrations/garmin/backfill') backfill(@Req() req: AuthedRequest) {
+    return this.sync.start('backfill', uid(req))
+  }
+  @Get('integrations/strava/status') stravaStatus(@Req() req: AuthedRequest) {
+    return this.sync.stravaStatus(uid(req))
+  }
+  @HttpCode(202) @Post('integrations/strava/sync') stravaSync(@Req() req: AuthedRequest) {
+    return this.sync.startStrava('manual', uid(req))
+  }
+  @HttpCode(202) @Post('integrations/strava/backfill') stravaBackfill(@Req() req: AuthedRequest) {
+    return this.sync.startStrava('backfill', uid(req))
+  }
+  @Get('integrations/strava/callback')
+  async stravaCallback(
+    @Req() req: AuthedRequest,
+    @Res() res: Response,
+    @Query('code') code?: string,
+    @Query('scope') scope?: string,
+    @Query('error') oauthError?: string,
+  ) {
+    const webRoot = new URL(env.NEXT_PUBLIC_WEB_URL).origin
+    if (oauthError || !code) return res.redirect(webRoot + '/integrations?strava=error')
+    if (scope && !scope.includes('activity:read')) {
+      return res.redirect(webRoot + '/integrations?strava=missing_scope')
+    }
+    const id = uid(req)
+    const integration = await this.db.integration.findUnique({
+      where: { userId_provider: { userId: id, provider: 'strava' } },
+    })
+    const raw = decryptSecret(integration?.apiKey)
+    let clientId = '',
+      clientSecret = ''
+    try {
+      const parsed = JSON.parse(raw) as { clientId?: string; clientSecret?: string }
+      clientId = parsed.clientId ?? ''
+      clientSecret = parsed.clientSecret ?? ''
+    } catch {
+      // ignore
+    }
+    if (!clientId || !clientSecret) return res.redirect(webRoot + '/integrations?strava=missing_client')
+    const r = await fetch(stravaOrigin + '/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        grant_type: 'authorization_code',
+      }),
+      signal: AbortSignal.timeout(20000),
+    }).catch(() => null)
+    if (!r?.ok) return res.redirect(webRoot + '/integrations?strava=token_error')
+    const data = (await r.json()) as { access_token?: string; refresh_token?: string }
+    if (!data.access_token || !data.refresh_token) return res.redirect(webRoot + '/integrations?strava=token_error')
+    const payload = JSON.stringify({
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      clientId,
+      clientSecret,
+    })
+    await this.db.integration.upsert({
+      where: { userId_provider: { userId: id, provider: 'strava' } },
+      create: { userId: id, provider: 'strava', apiKey: encryptSecret(payload) },
+      update: { apiKey: encryptSecret(payload) },
+    })
+    return res.redirect(webRoot + '/integrations?strava=ok')
+  }
+  @Patch('integrations/strava')
+  async saveStrava(@Req() req: AuthedRequest, @Body() body: unknown) {
+    const id = uid(req)
+    const schema = z.object({
+      accessToken: z.string().trim().min(6).max(512).optional(),
+      clientId: z.string().trim().max(64).optional(),
+      clientSecret: z.string().trim().max(128).optional(),
+      refreshToken: z.string().trim().max(256).optional(),
+    }).refine((d) => Boolean(d.accessToken || (d.clientId && d.clientSecret)), {
+      message: 'Introduce un Access Token o Client ID + Client Secret de Strava',
+    })
+    const creds = parse(schema, body)
+    const raw =
+      creds.clientId && creds.clientSecret
+        ? JSON.stringify(creds)
+        : creds.accessToken!
+    await this.db.integration.upsert({
+      where: { userId_provider: { userId: id, provider: 'strava' } },
+      create: { userId: id, provider: 'strava', apiKey: encryptSecret(raw) },
+      update: { apiKey: encryptSecret(raw) },
+    })
+    return { ok: true }
+  }
+  @Post('integrations/import')
+  async importFile(@Req() req: AuthedRequest, @Body() body: unknown) {
+    const schema = z.object({
+      filename: z.string().trim().min(1).max(200),
+      contentBase64: z.string().min(4).max(25_000_000),
+      source: z.enum(['xiaomi', 'apple', 'garmin', 'other']).default('xiaomi'),
+    })
+    const { filename, contentBase64, source } = parse(schema, body)
+    const bytes = new Uint8Array(Buffer.from(contentBase64, 'base64'))
+    const parsed = parseActivityFile(filename, bytes)
+    if (!parsed.length) {
+      throw new BadRequestException('No se encontraron actividades válidas (.fit, .gpx, .tcx o .zip).')
+    }
+    const id = uid(req)
+    await this.db.$transaction(async (tx) => {
+      for (const item of parsed) {
+        const key = { userId: id, provider: source, externalId: item.row.externalId }
+        const activity = await tx.activity.upsert({
+          where: { userId_provider_externalId: key },
+          create: { ...key, ...item.row },
+          update: item.row,
+        })
+        if (item.laps.length) {
+          await tx.activityLap.deleteMany({ where: { activityId: activity.id } })
+          await tx.activityLap.createMany({
+            data: item.laps.map((l) => ({ activityId: activity.id, lap: l.lap, metrics: l })),
+          })
+        }
+        if (item.series.length) {
+          await tx.activityStream.upsert({
+            where: { activityId_metric: { activityId: activity.id, metric: 'series' } },
+            create: { activityId: activity.id, metric: 'series', samples: Buffer.from(JSON.stringify(item.series)) },
+            update: { samples: Buffer.from(JSON.stringify(item.series)) },
+          })
+        }
+      }
+    })
+    return { ok: true, imported: parsed.length }
+  }
+  @Patch('integrations/device')
+  async updateDevice(@Req() req: AuthedRequest, @Body() body: unknown) {
+    const id = uid(req)
+    const device = parse(deviceSetupSchema, body)
+    const encryptedKey = device.apiKey ? encryptSecret(device.apiKey) : undefined
+    await this.db.$transaction(async (tx) => {
+      await tx.userSettings.upsert({
+        where: { userId: id },
+        create: { userId: id, deviceProvider: device.provider, deviceModel: device.deviceModel ?? null },
+        update: { deviceProvider: device.provider, deviceModel: device.deviceModel ?? null },
+      })
+      if (device.provider !== 'other') {
+        const targetProvider = demo ? provider : device.provider
+        await tx.integration.upsert({
+          where: { userId_provider: { userId: id, provider: targetProvider } },
+          create: {
+            userId: id,
+            provider: targetProvider,
+            deviceModel: device.deviceModel ?? null,
+            apiKey: encryptedKey ?? null,
+          },
+          update: {
+            deviceModel: device.deviceModel ?? null,
+            ...(encryptedKey ? { apiKey: encryptedKey } : {}),
+          },
+        })
+      }
+    })
+    return { ok: true }
+  }
+}
+@Module({
+  imports: [ScheduleModule.forRoot(), ThrottlerModule.forRoot([{ ttl: 60000, limit: 600 }])],
+  controllers: [Data, Auth, InsightsController, AiController],
+  providers: [
+    Db,
+    Sync,
+    AiService,
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: Guard },
+  ],
+})
+class App {}
+export async function createApp() {
+  const app = await NestFactory.create(App, { logger: ['warn', 'error'] })
+  app.use(cookieParser(), helmet({ contentSecurityPolicy: false }))
+  app.use((_req: unknown, res: import('express').Response, next: () => void) => {
+    res.set('Cache-Control', 'private, no-store')
+    next()
+  })
+  const spec = SwaggerModule.createDocument(
+    app,
+    new DocumentBuilder()
+      .setTitle('Cumbre')
+      .setVersion('1')
+      .addServer('/api')
+      .addServer('/')
+      .addCookieAuth('cumbre_session')
+      .build(),
+  )
+  for (const [path, item] of Object.entries(spec.paths)) {
+    if (item.get && (/^\/dashboard\//.test(path) || path === '/activities' || path === '/calendar')) {
+      item.get.parameters = [
+        ...(item.get.parameters ?? []),
+        ...['from', 'to', 'sport'].map((name) => ({
+          name,
+          in: 'query' as const,
+          required: false,
+          schema:
+            name === 'sport'
+              ? { type: 'string', enum: [...sports] }
+              : { type: 'string', format: 'date' },
+        })),
+      ]
+    }
+  }
+  SwaggerModule.setup('docs', app, spec)
+  return app
+}
