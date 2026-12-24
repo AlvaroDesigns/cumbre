@@ -25,10 +25,11 @@ import { env, userId, ready, demo, provider } from './config'
 import { encryptSecret } from './crypto'
 const name = 'cumbre_session'
 const maxAge = 7 * 86400000
+const isHttps = env.WEB_URL.startsWith('https:')
 const options = {
   httpOnly: true,
-  secure: env.WEB_URL.startsWith('https:'),
-  sameSite: 'strict' as const,
+  secure: isHttps,
+  sameSite: (isHttps ? 'none' : 'lax') as 'none' | 'lax',
   path: '/',
 }
 export type AuthedRequest = Request & { userId?: string }
