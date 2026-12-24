@@ -20,12 +20,13 @@ import {
   type Summary,
   type Insights,
 } from '@cumbre/types'
-import { meta, num, Select, useData } from './shared'
+import { date, meta, num, Select, useData } from './shared'
 import { clock, usePerformance } from './kpis'
 import {
   paint,
   palettes,
   type Artwork,
+  type Highlight,
   type Style,
   type Row,
   type Streak,
@@ -37,6 +38,8 @@ const slides: { id: Slide; label: string }[] = [
   { id: 'streak', label: 'Serie semanal más larga' },
   { id: 'trophies', label: 'Vitrina de trofeos' },
   { id: 'recovery', label: 'Forma y sueño' },
+  { id: 'month', label: 'Tu mes más activo' },
+  { id: 'longest', label: 'Tu sesión más larga' },
 ]
 type Session = Activity & { insights?: Insights | null }
 type Props = { open: boolean; onClose: () => void; userName?: string | null; defaultYear?: number }
@@ -105,6 +108,66 @@ function trophies(activities: Session[]): Row[] {
       value: seconds ? clock(seconds).replace(/^0:/, '') : '—',
     }
   })
+}
+function bestMonth(sessions: Session[], year: string): Highlight | null {
+  if (!sessions.length) return null
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    first: year + '-' + String(i + 1).padStart(2, '0') + '-01',
+    days: new Set<string>(),
+    count: 0,
+    seconds: 0,
+    complete: true,
+  }))
+  for (const session of sessions) {
+    const month = months[Number(session.day.slice(5, 7)) - 1]
+    month.days.add(session.day)
+    month.count++
+    if (session.seconds == null) month.complete = false
+    else month.seconds += session.seconds
+  }
+  // En caso de empate, priorizar más sesiones y después el primer mes.
+  const best = months.reduce((a, b) =>
+    b.days.size > a.days.size || (b.days.size === a.days.size && b.count > a.count) ? b : a,
+  )
+  const name = date(best.first, { month: 'long' })
+  return {
+    kind: 'month',
+    title: name[0].toUpperCase() + name.slice(1),
+    caption: best.days.size + (best.days.size === 1 ? ' día activo' : ' días activos'),
+    bars: months.map((m) => ({
+      label: date(m.first, { month: 'short' }).slice(0, 3),
+      days: m.days.size,
+      selected: m === best,
+    })),
+    rows: [
+      { label: 'Sesiones', value: num(best.count) },
+      { label: 'Tiempo total', value: best.complete ? clock(best.seconds) : '—' },
+    ],
+  }
+}
+function longestSession(sessions: Session[]): Highlight | null {
+  let best: Session | undefined
+  for (const session of sessions) {
+    if ((session.seconds ?? 0) > (best?.seconds ?? 0)) best = session
+  }
+  if (!best?.seconds) return null
+  const rows: Row[] = []
+  if (best.meters && best.meters > 0) {
+    const distance = best.meters < 1000 ? num(best.meters) + ' m' : num(best.meters / 1000, 2) + ' km'
+    rows.push({ label: 'Distancia', value: distance })
+  }
+  if (best.elevation && best.elevation > 0)
+    rows.push({ label: 'Desnivel', value: num(best.elevation) + ' m' })
+  if (best.calories && best.calories > 0)
+    rows.push({ label: 'Energía', value: num(best.calories) + ' kcal' })
+  if (best.heartRate && best.heartRate > 0)
+    rows.push({ label: 'FC media', value: num(best.heartRate) + ' ppm' })
+  return {
+    kind: 'longest',
+    title: clock(best.seconds),
+    caption: meta(best.sport)[0] + ' · ' + date(best.day, { day: 'numeric', month: 'long' }),
+    rows: rows.slice(0, 2),
+  }
 }
 function average(values: (number | null)[], unit: string, digits: number) {
   const valid = values.filter((v) => v !== null)
@@ -187,6 +250,7 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
       sport: top?.sport ?? '',
       sportName: top ? meta(top.sport)[0] : '',
       streak: weeklyStreak(sessions, from, to),
+      highlight: slide === 'month' ? bestMonth(sessions, year) : slide === 'longest' ? longestSession(sessions) : null,
       rows,
     }
   }, [
@@ -279,7 +343,9 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
     }
   }
   const description =
-    slide === 'streak'
+    slide === 'month' || slide === 'longest'
+      ? describeHighlight(art.highlight, slide)
+      : slide === 'streak'
       ? art.streak.count + (art.streak.count === 1 ? ' semana · ' : ' semanas · ') + art.streak.dates
       : art.rows
           .map(

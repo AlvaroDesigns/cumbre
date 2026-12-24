@@ -38,7 +38,7 @@ jobs:
 
       - name: Build project
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_BASE: ${{ vars.VITE_BASE || '/' }}
           VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: |
           pnpm --filter @cumbre/web... -r build
