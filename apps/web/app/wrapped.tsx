@@ -1,442 +1,332 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity,
-  Award,
-  Bike,
-  Check,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Download,
-  Dumbbell,
-  Flame,
-  Footprints,
-  Mountain,
   Pause,
   Play,
   Share2,
-  Sparkles,
-  Trophy,
-  Waves,
   X,
+  ImageMinus,
 } from 'lucide-react'
 import { Button } from '@cumbre/ui'
-import { distances, monday, shift, today, type Activity as ActivityItem, type Summary } from '@cumbre/types'
+import {
+  distances,
+  monday,
+  shift,
+  today,
+  type Activity,
+  type Summary,
+  type Insights,
+} from '@cumbre/types'
 import { meta, num, Select, useData } from './shared'
 import { clock, usePerformance } from './kpis'
+import {
+  paint,
+  palettes,
+  type Artwork,
+  type Style,
+  type Row,
+  type Streak,
+  type Slide,
+} from './wrapper-art'
 
-type Format = 'story' | 'post'
-type SlideId = 'year' | 'streak' | 'trophies' | 'recovery'
-type Theme = 'strava' | 'cumbre' | 'neon'
-
-const SLIDES: { id: SlideId; label: string }[] = [
+const slides: { id: Slide; label: string }[] = [
   { id: 'year', label: 'Deporte más destacado' },
-  { id: 'streak', label: 'Serie semanal' },
+  { id: 'streak', label: 'Serie semanal más larga' },
   { id: 'trophies', label: 'Vitrina de trofeos' },
   { id: 'recovery', label: 'Forma y sueño' },
 ]
-
-const themes: Record<Theme, { name: string; bg1: string; bg2: string; accent: string }> = {
-  strava: { name: 'Energía Naranja', bg1: '#151210', bg2: '#2d160c', accent: '#fc5200' },
-  cumbre: { name: 'Cumbre Alpino', bg1: '#0a162b', bg2: '#132a4f', accent: '#78e7fa' },
-  neon: { name: 'Noche Neón', bg1: '#0d0b1a', bg2: '#1f163b', accent: '#b3a0ff' },
+type Session = Activity & { insights?: Insights | null }
+type Props = { open: boolean; onClose: () => void; userName?: string | null; defaultYear?: number }
+type Sleep = {
+  nights: { day: string; hours: number | null }[]
+  hrvs: { day: string; hrv: number | null }[]
 }
-
-function pctDiff(curr: number | null, prev: number | null) {
-  if (!curr || !prev) return null
-  const d = ((curr / prev) - 1) * 100
-  return {
-    up: d >= 0,
-    text: `${num(Math.abs(d), 0)} %`,
-  }
+const slideMs = 6500
+function formatDay(day: string) {
+  const [y, m, d] = day.split('-')
+  return Number(d) + '/' + Number(m) + '/' + y
 }
-
-function SportGlyph({ sport, color }: { sport: string; color: string }) {
-  const props = { size: 54, strokeWidth: 2.1, style: { color, filter: `drop-shadow(0 8px 18px ${color}55)` } }
-  if (sport.includes('cycling') || sport.includes('biking')) return <Bike {...props} />
-  if (sport.includes('running')) return <Footprints {...props} />
-  if (sport.includes('strength') || sport.includes('training')) return <Dumbbell {...props} />
-  if (sport.includes('swimming')) return <Waves {...props} />
-  if (sport.includes('hiking')) return <Mountain {...props} />
-  return <Activity {...props} />
-}
-
-function formatShortDate(iso: string) {
-  const [y, m, d] = iso.split('-')
-  return `${Number(d)}/${Number(m)}/${y}`
-}
-
-function computeWeeklyStreak(activities: ActivityItem[], year: string, upTo: string) {
-  const activeWeeks = new Set(activities.map((a) => monday(a.day)))
-  const firstMonday = monday(`${year}-01-04`)
-  const lastMonday = monday(upTo)
-  const weeks: { key: string; active: boolean }[] = []
-  let cursor = firstMonday
-  while (cursor <= lastMonday && weeks.length < 53) {
-    weeks.push({ key: cursor, active: activeWeeks.has(cursor) })
-    cursor = shift(cursor, 7)
-  }
-
-  let bestLen = 0
-  let bestStart = ''
-  let bestEnd = ''
-  let curLen = 0
-  let curStart = ''
-
-  for (const w of weeks) {
-    if (w.active) {
-      if (curLen === 0) curStart = w.key
-      curLen += 1
-      if (curLen >= bestLen) {
-        bestLen = curLen
-        bestStart = curStart
-        bestEnd = shift(w.key, 6)
-      }
-    } else {
-      curLen = 0
+function weeklyStreak(activities: Session[], from: string, to: string): Streak {
+  const active = new Set(activities.map((a) => monday(a.day)))
+  const weeks = []
+  let count = 0,
+    current = 0,
+    last = -1
+  const first = monday(from)
+  for (let cursor = first; cursor <= to; cursor = shift(cursor, 7)) {
+    const hit = active.has(cursor)
+    current = hit ? current + 1 : 0
+    weeks.push({ active: hit, inRun: false })
+    if (current > 0 && current >= count) {
+      count = current
+      last = weeks.length - 1
     }
   }
-
+  for (let i = last - count + 1; i <= last; i++) weeks[i].inRun = true
+  const start = shift(first, (last - count + 1) * 7)
+  const end = shift(first, last * 7 + 6)
   return {
+    count,
+    last,
     weeks,
-    activeCount: weeks.filter((w) => w.active).length,
-    bestLen,
-    bestStart: bestStart || firstMonday,
-    bestEnd: bestEnd > upTo ? upTo : bestEnd || upTo,
+    dates: count ? formatDay(start) + ' – ' + formatDay(end > to ? to : end) : 'Sin semanas activas',
   }
 }
-
-export function WrappedModal({
-  open,
-  onClose,
-  userName,
-  defaultYear,
-}: {
-  open: boolean
-  onClose: () => void
-  userName?: string | null
-  defaultYear?: number
-}) {
-  const currentYear = Number(today().slice(0, 4))
-  const [year, setYear] = useState(String(defaultYear ?? currentYear))
-  const [format, setFormat] = useState<Format>('story')
-  const [index, setIndex] = useState(0)
-  const [theme, setTheme] = useState<Theme>('strava')
-  const [exporting, setExporting] = useState(false)
-  const [paused, setPaused] = useState(false)
-  const SLIDE_MS = 5500
-
-  const from = `${year}-01-01`
-  const to = year === String(currentYear) ? today() : `${year}-12-31`
-
-  const { data: summary } = useData<Summary>(`dashboard/summary?from=${from}&to=${to}`)
-  const { data: calendar } = useData<{ activities: ActivityItem[] }>(`calendar?from=${from}&to=${to}`)
-  const { data: perf } = usePerformance()
-  const { data: sleep } = useData<{ nights: { hours: number | null }[]; hrvs: { hrv: number | null }[] }>('sleep/summary')
-
-  const slide = SLIDES[index]!.id
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-      if (e.key === 'ArrowRight') setIndex((i) => (i + 1) % SLIDES.length)
-      if (e.key === 'ArrowLeft') setIndex((i) => (i - 1 + SLIDES.length) % SLIDES.length)
-      if (e.key === ' ') {
-        e.preventDefault()
-        setPaused((p) => !p)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
-
-  useEffect(() => {
-    if (!open || paused) return
-    const timer = window.setTimeout(() => {
-      setIndex((i) => (i + 1) % SLIDES.length)
-    }, SLIDE_MS)
-    return () => window.clearTimeout(timer)
-  }, [open, paused, index])
-
-  const streak = useMemo(
-    () => computeWeeklyStreak(calendar?.activities ?? [], year, to),
-    [calendar?.activities, year, to],
-  )
-
-  if (!open) return null
-
-  const topSport = [...(summary?.sports ?? [])].sort((a, b) => b.count - a.count)[0]
-  const [topSportName] = meta(topSport?.sport ?? 'running')
-  const c = summary?.current
-  const p = summary?.previous
-
-  const validNights = (sleep?.nights ?? []).filter((n) => n.hours != null)
-  const avgSleep = validNights.length
-    ? validNights.reduce((s, n) => s + (n.hours ?? 0), 0) / validNights.length
-    : null
-  const validHrvs = (sleep?.hrvs ?? []).filter((h) => h.hrv != null)
-  const avgHrv = validHrvs.length
-    ? validHrvs.reduce((s, h) => s + (h.hrv ?? 0), 0) / validHrvs.length
-    : null
-  const vo2 = perf?.oxygen.filter((o) => o.metric === 'generic').at(-1)?.value ?? null
-  const lastFit = perf?.fitness.at(-1)
-  const t = themes[theme]
-
-  const yearRows = [
-    ['Días de actividad', c ? num(c.days) : '—', pctDiff(c?.days ?? null, p?.days ?? null)],
+function yearStats(c: Summary['current'] | undefined, p: Summary['current'] | undefined) {
+  return (
     [
-      'Distancia total',
-      c?.meters != null ? num(c.meters / 1000, 0) + ' km' : '—',
-      pctDiff(c?.meters ?? null, p?.meters ?? null),
-    ],
-    [
-      'Tiempo total',
-      c?.seconds != null ? num(c.seconds / 3600, 0) + ' h' : '—',
-      pctDiff(c?.seconds ?? null, p?.seconds ?? null),
-    ],
-    [
-      'Desnivel total',
-      c?.elevation != null ? num(c.elevation, 0) + ' m' : '—',
-      pctDiff(c?.elevation ?? null, p?.elevation ?? null),
-    ],
-  ] as const
-
-  const trophyRows = [3, 2, 1, 0].map((idx) => {
-    const m = distances[idx]!
-    const mark = perf?.records.find((r) => r.meters === m)
+      ['days', 'Días de actividad', 1, ''],
+      ['meters', 'Distancia total', 1000, ' km'],
+      ['seconds', 'Tiempo total', 3600, ' h'],
+      ['elevation', 'Desnivel total', 1, ' m'],
+    ] as const
+  ).map(([field, label, divisor, unit]) => {
+    const a = c?.[field],
+      b = p?.[field]
     return {
-      label: ['1 km', '5 km', '10 km', 'Media maratón'][idx]!,
-      value: mark ? clock(mark.seconds) : '—',
+      label,
+      value: a != null ? num(a / divisor) + unit : '—',
+      change: a != null && b ? (a / b - 1) * 100 : null,
     }
   })
-
-  const recoveryRows = [
-    ['VO₂ máx.', vo2 != null ? num(vo2, 1) + ' ml/kg/min' : '—'],
-    ['Fitness (CTL)', lastFit ? num(lastFit.ctl, 1) : '—'],
-    ['Sueño medio', avgSleep != null ? num(avgSleep, 1) + ' h' : '—'],
-    ['HRV nocturno', avgHrv != null ? num(avgHrv, 0) + ' ms' : '—'],
-  ] as const
-
-  const renderCanvasBlob = async (): Promise<Blob> => {
-    const W = 1080
-    const H = format === 'story' ? 1920 : 1350
-    const canvas = document.createElement('canvas')
-    canvas.width = W
-    canvas.height = H
-    const ctx = canvas.getContext('2d')!
-
-    const grad = ctx.createLinearGradient(0, 0, W * 0.4, H)
-    grad.addColorStop(0, t.bg1)
-    grad.addColorStop(1, t.bg2)
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, W, H)
-
-    const glow = ctx.createRadialGradient(W * 0.5, H * 0.92, 40, W * 0.5, H * 0.92, 680)
-    glow.addColorStop(0, t.accent + '44')
-    glow.addColorStop(1, 'transparent')
-    ctx.fillStyle = glow
-    ctx.fillRect(0, 0, W, H)
-
-    const pad = 88
-    const topY = format === 'story' ? 160 : 105
-
-    if (slide === 'year') {
-      ctx.fillStyle = '#f8fafc'
-      ctx.font = '700 44px system-ui, -apple-system, sans-serif'
-      ctx.fillText('Deporte más destacado', pad, topY)
-
-      ctx.fillStyle = t.accent
-      ctx.font = '800 72px system-ui, -apple-system, sans-serif'
-      ctx.fillText(topSportName, pad, topY + 95)
-
-      let y = topY + (format === 'story' ? 300 : 220)
-      const step = format === 'story' ? 270 : 195
-      for (const [label, val, diff] of yearRows) {
-        ctx.fillStyle = '#e2e8f0'
-        ctx.font = '600 36px system-ui, -apple-system, sans-serif'
-        ctx.fillText(label, pad, y)
-        ctx.fillStyle = '#ffffff'
-        ctx.font = '800 92px system-ui, -apple-system, sans-serif'
-        ctx.fillText(val, pad, y + 96)
-        if (diff) {
-          ctx.fillStyle = '#ffffff'
-          ctx.font = '700 34px system-ui, -apple-system, sans-serif'
-          ctx.textAlign = 'right'
-          ctx.fillText(`${diff.up ? '▲' : '▼'} ${diff.text}`, W - pad, y + 54)
-          ctx.fillStyle = '#94a3b8'
-          ctx.font = '500 28px system-ui, -apple-system, sans-serif'
-          ctx.fillText(`vs. ${Number(year) - 1}`, W - pad, y + 92)
-          ctx.textAlign = 'left'
-        }
-        y += step
-      }
-    } else if (slide === 'streak') {
-      ctx.fillStyle = '#cbd5e1'
-      ctx.font = '700 36px system-ui, -apple-system, sans-serif'
-      ctx.fillText('SERIE SEMANAL MÁS LARGA', pad, topY)
-
-      const cx = W / 2
-      const cy = topY + (format === 'story' ? 360 : 260)
-      ctx.strokeStyle = t.accent
-      ctx.lineWidth = 18
-      ctx.beginPath()
-      ctx.arc(cx, cy, 210, 0, Math.PI * 2)
-      ctx.stroke()
-
-      ctx.fillStyle = t.accent
-      ctx.beginPath()
-      ctx.arc(cx, cy, 172, 0, Math.PI * 2)
-      ctx.fill()
-
-      ctx.fillStyle = '#ffffff'
-      ctx.textAlign = 'center'
-      ctx.font = '800 132px system-ui, -apple-system, sans-serif'
-      ctx.fillText(String(streak.bestLen), cx, cy + 36)
-      ctx.font = '700 34px system-ui, -apple-system, sans-serif'
-      ctx.fillText('SEMANAS', cx, cy + 105)
-
-      ctx.font = '700 54px system-ui, -apple-system, sans-serif'
-      ctx.fillText(`${formatShortDate(streak.bestStart)} - ${formatShortDate(streak.bestEnd)}`, cx, cy + 310)
-      ctx.textAlign = 'left'
-
-      const cols = 13
-      const cellW = (W - pad * 2) / cols
-      const gridTop = cy + (format === 'story' ? 400 : 370)
-      streak.weeks.slice(0, 52).forEach((w, idx) => {
-        const gx = pad + (idx % cols) * cellW + cellW / 2
-        const gy = gridTop + Math.floor(idx / cols) * 76
-        ctx.fillStyle = w.active ? t.accent : 'rgba(255,255,255,0.08)'
-        ctx.beginPath()
-        ctx.arc(gx, gy, 24, 0, Math.PI * 2)
-        ctx.fill()
-      })
-    } else if (slide === 'trophies') {
-      ctx.fillStyle = '#cbd5e1'
-      ctx.font = '700 36px system-ui, -apple-system, sans-serif'
-      ctx.fillText('VITRINA DE TROFEOS', pad, topY)
-
-      const labels = ['21K', '10K', '5K', '1K']
-      const badgeY = topY + (format === 'story' ? 320 : 230)
-      labels.forEach((lbl, idx) => {
-        const cx = pad + 150 + idx * 205
-        ctx.save()
-        ctx.translate(cx, badgeY)
-        ctx.rotate(Math.PI / 4)
-        ctx.fillStyle = t.accent
-        ctx.beginPath()
-        ctx.roundRect(-82, -82, 164, 164, 24)
-        ctx.fill()
-        ctx.restore()
-        ctx.fillStyle = '#ffffff'
-        ctx.font = '800 42px system-ui, -apple-system, sans-serif'
-        ctx.textAlign = 'center'
-        ctx.fillText('PR', cx, badgeY - 4)
-        ctx.font = '700 26px system-ui, -apple-system, sans-serif'
-        ctx.fillText(lbl, cx, badgeY + 34)
-      })
-      ctx.textAlign = 'left'
-
-      const gridY = badgeY + (format === 'story' ? 320 : 230)
-      trophyRows.forEach((row, idx) => {
-        const col = idx % 2
-        const rIdx = Math.floor(idx / 2)
-        const x = pad + col * 460
-        const ry = gridY + rIdx * (format === 'story' ? 240 : 185)
-        ctx.fillStyle = '#cbd5e1'
-        ctx.font = '600 34px system-ui, -apple-system, sans-serif'
-        ctx.fillText(row.label, x, ry)
-        ctx.fillStyle = '#ffffff'
-        ctx.font = '800 84px system-ui, -apple-system, sans-serif'
-        ctx.fillText(row.value, x, ry + 92)
-      })
-    } else {
-      ctx.fillStyle = '#cbd5e1'
-      ctx.font = '700 36px system-ui, -apple-system, sans-serif'
-      ctx.fillText('ESTADO Y RECUPERACIÓN', pad, topY)
-      ctx.fillStyle = t.accent
-      ctx.font = '800 72px system-ui, -apple-system, sans-serif'
-      ctx.fillText('Forma física', pad, topY + 95)
-
-      let y = topY + (format === 'story' ? 300 : 220)
-      const step = format === 'story' ? 270 : 195
-      for (const [label, val] of recoveryRows) {
-        ctx.fillStyle = '#e2e8f0'
-        ctx.font = '600 36px system-ui, -apple-system, sans-serif'
-        ctx.fillText(label, pad, y)
-        ctx.fillStyle = '#ffffff'
-        ctx.font = '800 88px system-ui, -apple-system, sans-serif'
-        ctx.fillText(val, pad, y + 94)
-        y += step
-      }
+}
+function trophies(activities: Session[]): Row[] {
+  return [3, 2, 1, 0].map((i) => {
+    const times = activities
+      .flatMap((a) => (a.sport === 'running' ? (a.insights?.splits?.[i] ?? []) : []))
+      .filter((s) => s > 0)
+    const seconds = times.length ? Math.min(...times) : null
+    return {
+      label: ['1 km', '5 km', '10 km', 'Media maratón'][i],
+      badge: Math.floor(distances[i] / 1000) + 'K',
+      value: seconds ? clock(seconds).replace(/^0:/, '') : '—',
     }
+  })
+}
+function average(values: (number | null)[], unit: string, digits: number) {
+  const valid = values.filter((v) => v !== null)
+  return valid.length ? num(valid.reduce((s, n) => s + n, 0) / valid.length, digits) + unit : '—'
+}
+function loadImage(src: string) {
+  const img = new Image()
+  img.src = src
+  return img.decode().then(() => img)
+}
+export function WrappedModal(props: Props) {
+  return props.open ? <Viewer {...props} /> : null
+}
+function Viewer({ defaultYear, onClose, userName }: Props) {
+  const currentYear = Number(today().slice(0, 4))
+  const [year, setYear] = useState(String(defaultYear ?? currentYear))
+  const [format, setFormat] = useState('story')
+  const [index, setIndex] = useState(0)
+  const [theme, setTheme] = useState<Style>('strava')
+  const [paused, setPaused] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [exporting, setExporting] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [assets, setAssets] = useState<{ mountain: HTMLImageElement | null }>()
+  const [photo, setPhoto] = useState<HTMLImageElement | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const touch = useRef<number | null>(null)
+  const from = year + '-01-01',
+    to = +year === currentYear ? today() : year + '-12-31'
+  const prior = Number(year) - 1
+  const priorEnd = prior + to.slice(4)
+  const summary = useData<Summary>('dashboard/summary?from=' + from + '&to=' + to)
+  const previous = useData<Summary>('dashboard/summary?from=' + prior + '-01-01&to=' + priorEnd)
+  const calendar = useData<{ activities: Session[] }>('calendar?from=' + from + '&to=' + to)
+  const perf = usePerformance()
+  const sleep = useData<Sleep>('sleep/summary')
+  const slide = slides[index].id
+  const pending =
+    slide === 'year'
+      ? summary.isPending || previous.isPending
+      : slide === 'recovery'
+        ? perf.isPending || sleep.isPending
+        : calendar.isPending
+  const error =
+    slide === 'year' ? summary.error : slide === 'recovery' ? perf.error && sleep.error : calendar.error
+  const ready = !!assets && !pending && !error
+  const art = useMemo<Artwork>(() => {
+    const top = summary.data?.sports.slice().sort((a, b) => b.count - a.count)[0]
+    const inYear = (v: { day: string }) => v.day >= from && v.day <= to
+    const oxygen = perf.data?.oxygen.filter((o) => o.metric === 'generic' && inYear(o)).at(-1)?.value
+    const ctl = perf.data?.fitness.filter(inYear).at(-1)?.ctl
+    const sessions = calendar.data?.activities.filter(inYear) ?? []
+    const rows =
+      slide === 'year'
+        ? yearStats(summary.data?.current, previous.data?.current)
+        : slide === 'trophies'
+          ? trophies(sessions)
+          : slide === 'recovery'
+            ? [
+                { label: 'VO₂ máx.', value: oxygen == null ? '—' : num(oxygen, 1) + ' ml/kg/min' },
+                { label: 'Fitness (CTL)', value: ctl == null ? '—' : num(ctl, 1) },
+                {
+                  label: 'Sueño medio',
+                  value: average(sleep.data?.nights.filter(inYear).map((n) => n.hours) ?? [], ' h', 1),
+                },
+                {
+                  label: 'HRV nocturno',
+                  value: average(sleep.data?.hrvs.filter(inYear).map((n) => n.hrv) ?? [], ' ms', 0),
+                },
+              ]
+            : []
+    return {
+      year,
+      slide,
+      style: theme,
+      initial: userName?.trim()[0]?.toUpperCase() || 'C',
+      photo: photo ?? assets?.mountain ?? null,
+      custom: !!photo,
+      sport: top?.sport ?? '',
+      sportName: top ? meta(top.sport)[0] : '',
+      streak: weeklyStreak(sessions, from, to),
+      rows,
+    }
+  }, [
+    year,
+    slide,
+    theme,
+    userName,
+    photo,
+    assets,
+    from,
+    to,
+    summary.data,
+    previous.data,
+    calendar.data,
+    perf.data,
+    sleep.data,
+  ])
 
-    const barH = 112
-    ctx.fillStyle = t.accent
-    ctx.fillRect(0, H - barH, W, barH)
-    ctx.fillStyle = '#091326'
-    ctx.font = '800 38px system-ui, -apple-system, sans-serif'
-    ctx.fillText(`CUMBRE · TU AÑO DEPORTIVO ${year}`, pad, H - 42)
-
-    return new Promise((resolve) => canvas.toBlob((b) => resolve(b!), 'image/png'))
+  useEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    let cancelled = false
+    Promise.all([
+      loadImage('/cumbre.png').catch(() => null),
+      document.fonts.load('800 64px Wrapper').catch(() => null),
+    ]).then(([mountain]) => {
+      if (!cancelled) setAssets({ mountain })
+    })
+    return () => {
+      cancelled = true
+      el.close()
+      document.body.style.overflow = previousOverflow
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (canvas.current && ready) paint(canvas.current, art)
+  }, [art, format, ready])
+  const playing = ready && !paused && !exporting
+  useEffect(() => {
+    if (!playing) return
+    const timer = setTimeout(() => setIndex((i) => (i + 1) % slides.length), slideMs)
+    return () => clearTimeout(timer)
+  }, [playing, index, year, format, theme])
+  function move(delta: number) {
+    setIndex((i) => (i + delta + slides.length) % slides.length)
+    setNotice('')
   }
-
-  const downloadPng = async () => {
-    setExporting(true)
+  async function pick(file?: File) {
+    if (!file) return
+    const url = URL.createObjectURL(file)
     try {
-      const blob = await renderCanvasBlob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `cumbre-${slide}-${year}-${format}.png`
-      a.click()
-      URL.revokeObjectURL(url)
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw Error()
+      setPhoto(await loadImage(url))
+      setNotice('')
+    } catch {
+      setNotice('Elige una imagen JPG, PNG o WebP válida.')
     } finally {
-      setExporting(false)
+      URL.revokeObjectURL(url)
     }
   }
-
-  const sharePng = async () => {
+  async function save(share: boolean) {
+    const card = canvas.current
+    if (!card || !ready || exporting) return
     setExporting(true)
+    setNotice('')
     try {
-      const blob = await renderCanvasBlob()
-      const file = new File([blob], `cumbre-${slide}-${year}-${format}.png`, { type: 'image/png' })
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `Cumbre · Año deportivo ${year}` })
+      const blob = await new Promise<Blob>((resolve, reject) =>
+        card.toBlob((b) => (b ? resolve(b) : reject(Error())), 'image/png'),
+      )
+      const file = new File([blob], 'cumbre-' + slide + '-' + year + '-' + format + '.png', {
+        type: 'image/png',
+      })
+      if (share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Cumbre · Tu año deportivo ' + year })
       } else {
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
         a.download = file.name
         a.click()
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(url), 2000)
       }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError'))
+        setNotice('No se pudo guardar la tarjeta. Prueba a descargarla de nuevo.')
     } finally {
       setExporting(false)
     }
   }
-
+  const description =
+    slide === 'streak'
+      ? art.streak.count + (art.streak.count === 1 ? ' semana · ' : ' semanas · ') + art.streak.dates
+      : art.rows
+          .map(
+            (r) =>
+              r.label +
+              ' ' +
+              r.value +
+              (r.change == null ? '' : ' (' + num(r.change) + ' % frente a ' + prior + ')'),
+          )
+          .join('. ')
   return (
-    <div className="wrapped-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Tu año deportivo ${year}`} onClick={onClose}>
-      <div className="wrapped-modal" onClick={(e) => e.stopPropagation()}>
+    <dialog
+      ref={dialog}
+      className="wrapped-modal-backdrop"
+      aria-label={'Tu año deportivo ' + year}
+      onCancel={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+      onKeyDown={(e) => {
+        if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return
+        if (e.key === 'ArrowRight') move(1)
+        if (e.key === 'ArrowLeft') move(-1)
+        if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault()
+          setPaused((p) => !p)
+        }
+      }}
+    >
+      <div className="wrapped-modal">
         <div className="wrapped-modal-top">
-          <div className="wrapped-progress" aria-label="Progreso">
-            {SLIDES.map((s, i) => (
+          <div className="wrapped-progress" aria-label="Tarjetas">
+            {slides.map((s, i) => (
               <button
-                key={s.id}
                 type="button"
+                key={s.id}
                 aria-label={s.label}
-                className={i < index ? 'done' : i === index ? (paused ? 'current paused' : 'current') : ''}
-                onClick={() => setIndex(i)}
+                aria-current={index === i ? 'step' : undefined}
+                className={i < index ? 'done' : i === index ? (playing ? 'current' : 'done') : ''}
+                onClick={() => {
+                  setIndex(i)
+                  setNotice('')
+                }}
               >
                 <span
-                  key={i === index ? `${index}-${paused}` : s.id}
-                  style={
-                    i === index
-                      ? { background: t.accent, animationDuration: `${SLIDE_MS}ms` }
-                      : i < index
-                        ? { background: t.accent }
-                        : undefined
-                  }
+                  key={[index, playing, year, format, theme].join('-')}
+                  style={{ background: palettes[theme].main, animationDuration: slideMs + 'ms' }}
                 />
               </button>
             ))}
@@ -445,190 +335,133 @@ export function WrappedModal({
             <div className="wrapped-controls">
               <Select label="Año" value={year} set={setYear}>
                 {[currentYear, currentYear - 1].map((y) => (
-                  <option key={y} value={String(y)}>
-                    {y}
-                  </option>
+                  <option key={y}>{y}</option>
                 ))}
               </Select>
-              <Select label="Formato" value={format} set={(v) => setFormat(v as Format)}>
+              <Select label="Formato" value={format} set={setFormat}>
                 <option value="story">9:16</option>
                 <option value="post">4:5</option>
               </Select>
-              <Select label="Estilo" value={theme} set={(v) => setTheme(v as Theme)}>
-                {Object.entries(themes).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.name}
+              <Select label="Estilo" value={theme} set={(v) => setTheme(v as Style)}>
+                {Object.entries(palettes).map(([k, p]) => (
+                  <option value={k} key={k}>
+                    {p.name}
                   </option>
                 ))}
               </Select>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2">
               <button
-                type="button"
                 className="wrapped-close"
                 aria-label={paused ? 'Reanudar' : 'Pausar'}
-                title={paused ? 'Reanudar' : 'Pausar'}
-                onClick={() => setPaused((p) => !p)}
+                onClick={() => setPaused((v) => !v)}
               >
                 {paused ? <Play size={15} /> : <Pause size={15} />}
               </button>
-              <button type="button" className="wrapped-close" aria-label="Cerrar" onClick={onClose}>
+              <button className="wrapped-close" aria-label="Cerrar" onClick={onClose}>
                 <X size={18} />
               </button>
             </div>
           </div>
         </div>
-
         <div className="wrapped-carousel">
-          <button
-            type="button"
-            className="wrapped-nav"
-            aria-label="Anterior"
-            onClick={() => setIndex((i) => (i - 1 + SLIDES.length) % SLIDES.length)}
-          >
-            <ChevronLeft size={22} />
+          <button className="wrapped-nav" aria-label="Anterior" onClick={() => move(-1)}>
+            <ChevronLeft />
           </button>
-
           <div
-            className={'wrapped-card ' + format}
-            style={{
-              background: `linear-gradient(160deg, ${t.bg1} 0%, ${t.bg2} 100%)`,
-              '--w-accent': t.accent,
-            } as React.CSSProperties}
+            className="wrapped-stage"
+            onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+            onTouchEnd={(e) => {
+              const delta = (touch.current ?? 0) - e.changedTouches[0].clientX
+              if (touch.current != null && Math.abs(delta) > 45) move(Math.sign(delta))
+              touch.current = null
+            }}
           >
-            <div className="wrapped-inner">
-              {slide === 'year' && (
-                <>
-                  <div className="wrapped-head-row">
-                    <div>
-                      <small className="wrapped-kicker-plain">Deporte más destacado</small>
-                      <div className="mt-2">
-                        <SportGlyph sport={topSport?.sport ?? 'running'} color={t.accent} />
-                      </div>
-                    </div>
-                    <div className="wrapped-user-shield" style={{ borderColor: t.accent }}>
-                      <div>{userName?.[0]?.toUpperCase() || 'C'}</div>
-                      <span style={{ color: t.accent }}>ATLETA</span>
-                    </div>
-                  </div>
-
-                  <div className="wrapped-rows">
-                    {yearRows.map(([label, val, diff]) => (
-                      <div className="between" key={label}>
-                        <div>
-                          <small>{label}</small>
-                          <strong>{val}</strong>
-                        </div>
-                        {diff && (
-                          <span className="wrapped-diff">
-                            <b>
-                              {diff.up ? '▲' : '▼'} {diff.text}
-                            </b>
-                            <small>vs. {Number(year) - 1}</small>
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {slide === 'streak' && (
-                <>
-                  <small className="wrapped-kicker">SERIE SEMANAL MÁS LARGA</small>
-                  <div className="wrapped-streak-ring" style={{ borderColor: t.accent }}>
-                    <div className="wrapped-streak-flame" style={{ background: t.accent }}>
-                      <Flame size={22} className="mb-1 opacity-80" />
-                      <strong>{streak.bestLen}</strong>
-                      <span>SEMANAS</span>
-                    </div>
-                  </div>
-                  <div className="wrapped-streak-dates">
-                    {formatShortDate(streak.bestStart)} - {formatShortDate(streak.bestEnd)}
-                  </div>
-                  <div className="wrapped-weeks-grid">
-                    {streak.weeks.slice(0, 52).map((w, idx) => (
-                      <span
-                        key={w.key + idx}
-                        className={w.active ? 'active' : ''}
-                        style={w.active ? { background: t.accent } : undefined}
-                      >
-                        {w.active && <Check size={9} strokeWidth={3} />}
-                      </span>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {slide === 'trophies' && (
-                <>
-                  <small className="wrapped-kicker">VITRINA DE TROFEOS</small>
-                  <div className="wrapped-prs">
-                    {['21K', '10K', '5K', '1K'].map((b) => (
-                      <div key={b} className="wrapped-diamond" style={{ background: t.accent }}>
-                        <div>
-                          <Trophy size={14} />
-                          <b>PR</b>
-                          <span>{b}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="wrapped-grid">
-                    {trophyRows.map((r) => (
-                      <div key={r.label}>
-                        <small>{r.label}</small>
-                        <strong>{r.value}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {slide === 'recovery' && (
-                <>
-                  <small className="wrapped-kicker">ESTADO Y RECUPERACIÓN</small>
-                  <strong className="wrapped-hero" style={{ color: t.accent }}>
-                    Forma física
-                  </strong>
-                  <div className="wrapped-rows">
-                    {recoveryRows.map(([label, val]) => (
-                      <div key={label}>
-                        <small>{label}</small>
-                        <strong>{val}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-            <div className="wrapped-banner" style={{ background: t.accent }}>
-              CUMBRE · TU AÑO DEPORTIVO {year}
-            </div>
+            {ready ? (
+              <canvas
+                ref={canvas}
+                key={slide}
+                className="wrapped-card"
+                width={1080}
+                height={format === 'story' ? 1920 : 1350}
+                role="img"
+                aria-label={
+                  slides[index].label +
+                  ' · ' +
+                  year +
+                  (slide === 'year' && art.sportName ? ' · ' + art.sportName : '') +
+                  '. ' +
+                  description
+                }
+              />
+            ) : error ? (
+              <div className="notice" role="alert">
+                No se pudo cargar la tarjeta.
+                <Button
+                  onClick={() => {
+                    dialog.current?.querySelector<HTMLButtonElement>('[aria-current="step"]')?.focus()
+                    if (slide === 'year') void summary.refetch()
+                    else if (slide === 'recovery') {
+                      void perf.refetch()
+                      void sleep.refetch()
+                    } else void calendar.refetch()
+                  }}
+                >
+                  Reintentar
+                </Button>
+              </div>
+            ) : (
+              <p role="status">Preparando tarjeta…</p>
+            )}
           </div>
-
-          <button
-            type="button"
-            className="wrapped-nav"
-            aria-label="Siguiente"
-            onClick={() => setIndex((i) => (i + 1) % SLIDES.length)}
-          >
-            <ChevronRight size={22} />
+          <button className="wrapped-nav" aria-label="Siguiente" onClick={() => move(1)}>
+            <ChevronRight />
           </button>
         </div>
-
+        {notice && <p role="alert">{notice}</p>}
         <div className="wrapped-modal-actions">
-          <Button disabled={exporting} onClick={downloadPng}>
-            <Download size={16} />{' '}
-            {exporting ? 'Generando…' : `Descargar PNG (${format === 'story' ? '1080×1920' : '1080×1350'})`}
+          {slide === 'year' && (
+            <>
+              <input
+                ref={input}
+                hidden
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  void pick(e.currentTarget.files?.[0])
+                  e.currentTarget.value = ''
+                }}
+              />
+              <Button
+                variant="outline"
+                aria-label={photo ? 'Quitar foto' : 'Añadir foto'}
+                title={photo ? 'Quitar foto' : 'Añadir foto al escudo solo en este dispositivo'}
+                onClick={() => {
+                  setPaused(true)
+                  if (photo) setPhoto(null)
+                  else input.current?.click()
+                }}
+              >
+                {photo ? <ImageMinus size={17} /> : <Camera size={17} />}
+                <span>{photo ? 'Quitar foto' : 'Foto'}</span>
+              </Button>
+            </>
+          )}
+          <Button disabled={!ready || exporting} onClick={() => save(false)}>
+            <Download size={16} />
+            {exporting ? 'Generando…' : 'Descargar PNG'}
           </Button>
-          <Button variant="outline" disabled={exporting} onClick={sharePng}>
-            <Share2 size={16} /> Compartir
+          <Button
+            variant="outline"
+            aria-label="Compartir"
+            disabled={!ready || exporting}
+            onClick={() => save(true)}
+          >
+            <Share2 size={16} />
+            <span>Compartir</span>
           </Button>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
-
-export { Sparkles, Award }
