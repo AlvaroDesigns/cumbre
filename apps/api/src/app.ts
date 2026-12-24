@@ -345,7 +345,7 @@ class Data {
     @Query('scope') scope?: string,
     @Query('error') oauthError?: string,
   ) {
-    const webRoot = new URL(env.NEXT_PUBLIC_WEB_URL).origin
+    const webRoot = new URL(env.WEB_URL).origin
     if (oauthError || !code) return res.redirect(webRoot + '/integrations?strava=error')
     if (scope && !scope.includes('activity:read')) {
       return res.redirect(webRoot + '/integrations?strava=missing_scope')

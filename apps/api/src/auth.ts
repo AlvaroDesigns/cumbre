@@ -27,7 +27,7 @@ const name = 'cumbre_session'
 const maxAge = 7 * 86400000
 const options = {
   httpOnly: true,
-  secure: env.NEXT_PUBLIC_WEB_URL.startsWith('https:'),
+  secure: env.WEB_URL.startsWith('https:'),
   sameSite: 'strict' as const,
   path: '/',
 }
@@ -42,7 +42,7 @@ export class Guard implements CanActivate {
     if (
       !['GET', 'HEAD'].includes(req.method) &&
       req.headers.origin &&
-      req.headers.origin !== new URL(env.NEXT_PUBLIC_WEB_URL).origin
+      req.headers.origin !== new URL(env.WEB_URL).origin
     )
       throw new ForbiddenException()
     if (['/auth/login', '/auth/setup', '/auth/register', '/auth/session', '/healthz'].includes(req.path)) return true
@@ -84,7 +84,7 @@ async function matches(password: unknown, stored: string | null) {
 }
 
 const localSetup = ['localhost', '127.0.0.1', '[::1]'].includes(
-  new URL(env.NEXT_PUBLIC_WEB_URL).hostname,
+  new URL(env.WEB_URL).hostname,
 )
 const credentialsBody = {
   schema: {
@@ -129,7 +129,7 @@ export class Auth {
     if (
       !ready ||
       !localSetup ||
-      req.headers.origin !== new URL(env.NEXT_PUBLIC_WEB_URL).origin ||
+      req.headers.origin !== new URL(env.WEB_URL).origin ||
       !req.is('application/json')
     )
       throw new ForbiddenException('Crea la cuenta en el servidor local')
@@ -188,7 +188,7 @@ export class Auth {
     if (
       !ready ||
       !localSetup ||
-      req.headers.origin !== new URL(env.NEXT_PUBLIC_WEB_URL).origin ||
+      req.headers.origin !== new URL(env.WEB_URL).origin ||
       !req.is('application/json')
     )
       throw new ForbiddenException('Crea la cuenta en el servidor local')

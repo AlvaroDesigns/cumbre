@@ -17,7 +17,7 @@ export const env = z
     DEMO_MODE: flag.default(false),
     AI_API_KEY: z.string().trim().default(''),
     SESSION_SECRET: z.string().default(''),
-    NEXT_PUBLIC_WEB_URL: z.url().default('http://localhost:3000'),
+    WEB_URL: z.url().default('http://localhost:3000'),
   })
   .parse(process.env)
 export const demo = env.DEMO_MODE

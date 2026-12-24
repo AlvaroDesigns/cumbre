@@ -13,8 +13,16 @@ export const palettes = {
 type Palette = (typeof palettes)[Style]
 type Ctx = CanvasRenderingContext2D
 type Ink = string | CanvasGradient
-export type Slide = 'year' | 'streak' | 'trophies' | 'recovery'
+export type Slide = 'year' | 'streak' | 'trophies' | 'recovery' | 'month' | 'longest'
 export type Row = { label: string; value: string; change?: number | null; badge?: string }
+export type Highlight = { title: string; caption: string; rows: Row[] } & (
+  | { kind: 'month'; bars: { label: string; days: number; selected: boolean }[] }
+  | { kind: 'longest'; sport: string }
+)
+export const emptyHighlight = {
+  month: 'Sin actividades este año',
+  longest: 'Sin sesiones con duración registrada',
+}
 export type Streak = {
   weeks: { active: boolean; inRun: boolean }[]
   count: number
@@ -32,6 +40,7 @@ export type Artwork = {
   custom: boolean
   rows: Row[]
   streak: Streak
+  highlight: Highlight | null
 }
 const W = 1080,
   center = W / 2,
@@ -394,6 +403,121 @@ function trophies(c: Ctx, p: Palette, rows: Row[], story: boolean) {
     text(c, value, x - 3, y + (story ? 127 : 105), story ? 109 : 94, 760, white, 'left', 436, -0.05)
   })
 }
+function monthChart(
+  c: Ctx,
+  p: Palette,
+  highlight: Extract<Highlight, { kind: 'month' }>,
+  story: boolean,
+) {
+  const baseline = story ? 1195 : 838
+  const height = story ? 435 : 290
+  const max = Math.max(...highlight.bars.map((bar) => bar.days), 1)
+  glow(c, center, story ? 372 : 274, 560, p.main + '27')
+  local(c, center, story ? 409 : 299, 1, () => {
+    c.transform(1, 0, -0.15, 1, 0, 0)
+    text(c, highlight.title.toUpperCase(), 0, 7, story ? 169 : 139, 900, p.dark, 'center', 914)
+    text(c, highlight.title.toUpperCase(), 0, 0, story ? 169 : 139, 900, white, 'center', 914)
+  })
+  text(c, highlight.caption, center, story ? 555 : 408, story ? 76 : 64, 740, p.high, 'center')
+  for (let i = 0; i <= 4; i++) {
+    c.fillStyle = i === 0 ? '#ffffff55' : '#ffffff19'
+    c.fillRect(79, baseline - (i * height) / 4, 922, 2)
+  }
+  highlight.bars.forEach(({ label, days, selected }, i) => {
+    const x = center + (i - 5.5) * 77
+    const y = baseline - (days / max) * height
+    if (days) {
+      if (selected) glow(c, x, y, 143, p.main + '55')
+      c.fillStyle = selected
+        ? gradient(c, x, y, x, baseline, '#fff3d9', p.high, p.main)
+        : gradient(c, x, y, x, baseline, p.main + 'bc', p.dark + '88')
+      c.beginPath()
+      c.roundRect(x - 25, y, 50, baseline - y, [14, 14, 0, 0])
+      c.fill()
+      text(c, String(days), x, y - 22, selected ? 48 : 36, 790, selected ? p.high : white, 'center', 68)
+    }
+    text(
+      c,
+      label.toUpperCase(),
+      x,
+      baseline + 57,
+      29,
+      760,
+      selected ? p.high : '#ddd6d2',
+      'center',
+      68,
+      0,
+    )
+  })
+}
+
+function summit(c: Ctx, p: Palette, verticalScale: number) {
+  glow(c, center, 268, 545, p.main + '5c')
+  local(c, center, 264, 1, () => {
+    c.scale(verticalScale, 1)
+    circle(c, 0, 0, 222, gradient(c, 0, -230, 0, 174, p.high, p.main, p.dark))
+    circle(c, 0, 0, 244, p.high + '65', 2)
+    circle(c, 0, 0, 266, p.high + '32', 2)
+  })
+  path(
+    c,
+    'M0 235 135 335 242 272 395 370 670 351 903 213 1080 314V611H0Z',
+    gradient(c, 0, 200, 0, 610, p.main, p.dark, p.base, p.base + '00'),
+  )
+  path(
+    c,
+    'M0 500 144 408 214 435 363 303 398 316 540 150 615 246 648 262 797 418 884 381 1080 477V680H0Z',
+    gradient(c, 0, 154, 0, 680, p.dark, p.base, '#111113', '#11111300'),
+  )
+  path(
+    c,
+    'M214 435 363 303 398 316 540 150 478 278 503 269 351 447 409 346 367 372 364 343Z',
+    gradient(c, 0, 150, 0, 454, white, p.high, p.main, p.dark),
+  )
+  path(c, 'M540 150 615 246 648 262 797 418 637 306 620 313 572 232 593 294Z', p.main)
+  path(
+    c,
+    'M0 365 184 487 286 470 442 559 568 508 620 518 764 428 824 446 1080 318V704H0Z',
+    gradient(c, 0, 375, 0, 704, '#121216', '#12121600'),
+  )
+  path(c, 'M536 154V60H544V154Z M544 61 631 82 544 105Z', white)
+}
+
+function drawHighlight(c: Ctx, p: Palette, highlight: Highlight, story: boolean) {
+  if (highlight.kind === 'month') monthChart(c, p, highlight, story)
+  else {
+    local(c, 0, story ? 229 : 148, 1, () => {
+      const verticalScale = story ? 1 : 0.72
+      c.scale(1, verticalScale)
+      summit(c, p, verticalScale)
+    })
+    const y = story ? 1038 : 733
+    text(c, highlight.title, center, y, story ? 203 : 164, 880, white, 'center', 926, -0.01)
+    text(
+      c,
+      highlight.caption,
+      center,
+      y + (story ? 128 : 96),
+      story ? 63 : 55,
+      700,
+      p.high,
+      'center',
+      922,
+    )
+  }
+  const y = story ? 1496 : 1059
+  c.fillStyle = gradient(c, 82, 0, 998, 0, '#ffffff05', '#ffffff55', '#ffffff05')
+  c.fillRect(82, y - (story ? 123 : 86), 916, 2)
+  if (!highlight.rows.length && highlight.kind === 'longest') {
+    local(c, center, y + 34, story ? 1.12 : 0.84, () => sportIcon(c, p, highlight.sport))
+  }
+  highlight.rows.forEach(({ label, value }, i) => {
+    const x = highlight.rows.length === 1 ? center : 302 + i * 476
+    text(c, label, x, y, story ? 49 : 42, 610, '#e6ded9', 'center', 428)
+    text(c, value, x, y + (story ? 123 : 99), story ? 94 : 80, 800, white, 'center', 438)
+  })
+}
+
 export function paint(canvas: HTMLCanvasElement, model: Artwork) {
   const c = canvas.getContext('2d')!
   const h = canvas.height,
@@ -439,11 +563,20 @@ export function paint(canvas: HTMLCanvasElement, model: Artwork) {
       streak: 'SERIE SEMANAL MÁS LARGA',
       trophies: 'VITRINA DE TROFEOS',
       recovery: 'ESTADO Y RECUPERACIÓN',
+      month: 'TU MES MÁS ACTIVO',
+      longest: 'TU SESIÓN MÁS LARGA',
     }[model.slide]
     text(c, title, 83, story ? 153 : 106, story ? 50 : 44, 680, white, 'left', 837, 0.012)
     local(c, 956, story ? 132 : 90, 0.97, () => path(c, peaks, p.main))
     if (model.slide === 'streak') run(c, p, model.streak, model.year, story)
     if (model.slide === 'trophies') trophies(c, p, model.rows, story)
+    if (model.slide === 'month' || model.slide === 'longest') {
+      if (model.highlight) drawHighlight(c, p, model.highlight, story)
+      else {
+        seasonYear(c, p, model.year, story)
+        text(c, emptyHighlight[model.slide], center, story ? 855 : 568, 54, 680, white, 'center', 914)
+      }
+    }
     if (model.slide === 'recovery') {
       text(c, 'Forma física', 85, story ? 363 : 264, 109, 830, p.main)
       drawRows(c, p, model, story)

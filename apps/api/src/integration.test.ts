@@ -18,7 +18,7 @@ test(
       GARMIN_SYNC_START_DATE: shift(today(), -31),
       SESSION_SECRET: randomBytes(32).toString('hex'),
 
-      NEXT_PUBLIC_WEB_URL: 'http://localhost:3000',
+      WEB_URL: 'http://localhost:3000',
     })
     const { createApp } = await import('./app')
     const app = await createApp()

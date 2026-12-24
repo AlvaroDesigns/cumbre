@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 
-const apiTarget = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3001'
+const apiTarget = process.env.API_INTERNAL_URL || 'http://127.0.0.1:3001'
 
 export default defineConfig({
   base: process.env.VITE_BASE || '/',

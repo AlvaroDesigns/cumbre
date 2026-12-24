@@ -23,6 +23,7 @@ import {
 import { date, meta, num, Select, useData } from './shared'
 import { clock, usePerformance } from './kpis'
 import {
+  emptyHighlight,
   paint,
   palettes,
   type Artwork,
@@ -164,10 +165,20 @@ function longestSession(sessions: Session[]): Highlight | null {
     rows.push({ label: 'FC media', value: num(best.heartRate) + ' ppm' })
   return {
     kind: 'longest',
+    sport: best.sport,
     title: clock(best.seconds),
     caption: meta(best.sport)[0] + ' · ' + date(best.day, { day: 'numeric', month: 'long' }),
     rows: rows.slice(0, 2),
   }
+}
+function describeHighlight(highlight: Highlight | null, slide: 'month' | 'longest') {
+  if (!highlight) return emptyHighlight[slide]
+  return [
+    highlight.title,
+    highlight.caption,
+    ...highlight.rows.map(({ label, value }) => label + ' ' + value),
+    ...(highlight.kind === 'month' ? highlight.bars.map(({ label, days }) => label + ' ' + days) : []),
+  ].join('. ')
 }
 function average(values: (number | null)[], unit: string, digits: number) {
   const valid = values.filter((v) => v !== null)
@@ -250,7 +261,12 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
       sport: top?.sport ?? '',
       sportName: top ? meta(top.sport)[0] : '',
       streak: weeklyStreak(sessions, from, to),
-      highlight: slide === 'month' ? bestMonth(sessions, year) : slide === 'longest' ? longestSession(sessions) : null,
+      highlight:
+        slide === 'month'
+          ? bestMonth(sessions, year)
+          : slide === 'longest'
+            ? longestSession(sessions)
+            : null,
       rows,
     }
   }, [
@@ -316,6 +332,7 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
   async function save(share: boolean) {
     const card = canvas.current
     if (!card || !ready || exporting) return
+    dialog.current?.querySelector<HTMLButtonElement>('[aria-current="step"]')?.focus()
     setExporting(true)
     setNotice('')
     try {
@@ -346,16 +363,16 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
     slide === 'month' || slide === 'longest'
       ? describeHighlight(art.highlight, slide)
       : slide === 'streak'
-      ? art.streak.count + (art.streak.count === 1 ? ' semana · ' : ' semanas · ') + art.streak.dates
-      : art.rows
-          .map(
-            (r) =>
-              r.label +
-              ' ' +
-              r.value +
-              (r.change == null ? '' : ' (' + num(r.change) + ' % frente a ' + prior + ')'),
-          )
-          .join('. ')
+        ? art.streak.count + (art.streak.count === 1 ? ' semana · ' : ' semanas · ') + art.streak.dates
+        : art.rows
+            .map(
+              (r) =>
+                r.label +
+                ' ' +
+                r.value +
+                (r.change == null ? '' : ' (' + num(r.change) + ' % frente a ' + prior + ')'),
+            )
+            .join('. ')
   return (
     <dialog
       ref={dialog}
