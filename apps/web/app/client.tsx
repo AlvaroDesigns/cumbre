@@ -31,6 +31,7 @@ import {
   periodRange,
   periods,
   Select,
+  setAuthToken,
   SportOptions,
   stamp,
   date,
@@ -121,7 +122,8 @@ function Login({ ready, setup, localSetup }: Pick<Session, 'ready' | 'setup' | '
         }
         await api('auth/register', 'POST', { name, email: username, password, device })
       }
-      await api('auth/login', 'POST', { username, password })
+      const loginRes = await api<{ ok: boolean; token?: string }>('auth/login', 'POST', { username, password })
+      if (loginRes.token) setAuthToken(loginRes.token)
       const session = await api<Session>('auth/session')
       if (!session.authenticated) {
         throw new Error(

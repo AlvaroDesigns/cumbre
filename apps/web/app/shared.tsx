@@ -42,16 +42,39 @@ export function duration(seconds: number) {
   return Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min'
 }
 const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+const tokenKey = 'cumbre_token'
+export function setAuthToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(tokenKey, token)
+    else localStorage.removeItem(tokenKey)
+  } catch {
+    // ignore storage errors
+  }
+}
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(tokenKey)
+  } catch {
+    return null
+  }
+}
 export async function api<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const token = getAuthToken()
+  const headers: Record<string, string> = {}
+  if (body) headers['Content-Type'] = 'application/json'
+  if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(apiBase + '/' + url, {
     method,
     credentials: 'include',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers,
     body: JSON.stringify(body),
     cache: 'no-store',
   })
   if (!res.ok) {
-    if (res.status === 401 && url !== 'auth/login' && url !== 'auth/session') location.reload()
+    if (res.status === 401 && url !== 'auth/login' && url !== 'auth/session') {
+      setAuthToken(null)
+      location.reload()
+    }
     const msg = (await res.json().catch(() => ({}))).message
     throw Error(
       res.status === 429

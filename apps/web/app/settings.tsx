@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '@cumbre/ui'
 import { Log, Profile, Status, type DeviceProvider } from '@cumbre/types'
-import { useData, stamp, api, Pending } from './shared'
+import { useData, stamp, api, Pending, setAuthToken } from './shared'
 type StravaStatus = {
   configured: boolean
   since: string
@@ -387,11 +387,15 @@ export function Settings({ bg, change }: { bg: string; change: (s: string) => vo
     mutationFn: (form: FormData) =>
       api('auth/password', 'POST', { current: form.get('current'), password: form.get('password') }),
     gcTime: 0,
-    onSuccess: () => location.replace('/'),
+    onSuccess: () => {
+      setAuthToken(null)
+      location.replace('/')
+    },
   })
   const logout = useMutation({
     mutationFn: () => api('auth/logout', 'POST'),
     onSuccess: () => {
+      setAuthToken(null)
       sessionStorage.removeItem('filters')
       location.replace('/')
     },

@@ -34,7 +34,16 @@ const options = {
 }
 export type AuthedRequest = Request & { userId?: string }
 const hash = (value: string) => createHmac('sha256', env.SESSION_SECRET).update(value).digest()
-const sessionKey = (req: Request) => hash(String(req.cookies[name])).toString('hex')
+function rawToken(req: Request): string | null {
+  const header = req.headers.authorization
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    const t = header.slice(7).trim()
+    if (t) return t
+  }
+  const c = req.cookies?.[name]
+  return typeof c === 'string' && c ? c : null
+}
+const sessionKey = (req: Request) => hash(String(rawToken(req) ?? '')).toString('hex')
 @Injectable()
 export class Guard implements CanActivate {
   constructor(@Inject(Db) private db: Db) {}
@@ -54,7 +63,7 @@ export class Guard implements CanActivate {
   }
 }
 async function valid(db: Db, req: Request) {
-  if (!ready || !req.cookies[name]) return null
+  if (!ready || !rawToken(req)) return null
   const row = await db.session.findUnique({
     where: { hash: sessionKey(req) },
     include: { user: { select: { name: true } } },
@@ -322,10 +331,12 @@ export class Auth {
       })
     })
     res.cookie(name, value, { ...options, maxAge })
-    return { ok: true }
+    return { ok: true, token: value }
   }
   @Post('logout') async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await this.db.session.deleteMany({ where: { hash: sessionKey(req) } })
+    if (rawToken(req)) {
+      await this.db.session.deleteMany({ where: { hash: sessionKey(req) } })
+    }
     res.clearCookie(name, options)
     return { ok: true }
   }

@@ -502,6 +502,7 @@ export async function createApp() {
   app.enableCors({
     origin: new URL(env.WEB_URL).origin,
     credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization'],
   })
   app.use(cookieParser(), helmet({ contentSecurityPolicy: false }))
   app.use((_req: unknown, res: import('express').Response, next: () => void) => {
