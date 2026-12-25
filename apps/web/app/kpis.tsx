@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {Bar,BarChart,CartesianGrid,Line,LineChart,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts'
-import {Bike,Wind,HeartPulse,ChartSpline,Trophy,Gauge,Scale,Flame,Target,Zap,Activity,Moon} from 'lucide-react'
+import {Bike,Wind,HeartPulse,ChartSpline,Trophy,Gauge,Scale,Flame,Target,Zap,Activity,Moon,Clock} from 'lucide-react'
 import {Button} from '@cumbre/ui'
 import {distances,shift,today, type Performance} from '@cumbre/types'
 import {useMutation,useQueryClient} from '@tanstack/react-query'
@@ -63,6 +63,34 @@ function acwrLabel(ratio:number){
  if(ratio<=1.5)return ['Carga alta','#ffda79'] as const
  return ['Riesgo sobrecarga',pink] as const
 }
+function trainingStatus(balance:number|null,acwr:number|null){
+ if(balance==null)return ['Sin datos suficientes','#94a3b8','Sincroniza más sesiones con TSS para evaluar tu estado'] as const
+ if((acwr!=null&&acwr>1.5)||balance<-25)return ['Sobreentreno',pink,'Riesgo alto · reduce carga y prioriza descanso'] as const
+ if((acwr!=null&&acwr>1.3)||balance<-15)return ['Sobrecarga / Tensión','#ffda79','Fatiga acumulada · vigila recuperación y sueño'] as const
+ if((acwr==null||acwr>=0.8)&&balance<=5)return ['Entreno productivo',lime,'Carga óptima · buena progresión de forma'] as const
+ if(balance>15||(acwr!=null&&acwr<0.7))return ['Recuperación / Descanso',cyan,'Carga reciente baja · listo para sesiones exigentes'] as const
+ return ['Mantenimiento',cyan,'Equilibrio estable entre fitness y fatiga'] as const
+}
+function estimateRecoveryHours(atl:number|null,balance:number|null,acwr:number|null,bodyBattery:number|null,sleepScore:number|null){
+ if(atl==null||balance==null)return null
+ let hours=Math.max(0,-balance)*1.35+Math.max(0,(acwr??1)-0.85)*26
+ if(hours===0&&atl>10)hours=Math.min(10,atl*0.18)
+ if(bodyBattery!=null){
+  if(bodyBattery>=75)hours-=6
+  else if(bodyBattery<40)hours+=8
+ }
+ if(sleepScore!=null){
+  if(sleepScore>=80)hours-=4
+  else if(sleepScore<65)hours+=6
+ }
+ return Math.round(Math.max(0,Math.min(96,hours)))
+}
+function recoveryLabel(hours:number){
+ if(hours<=8)return ['Listo para entrenar',lime] as const
+ if(hours<=24)return ['Recuperación ligera',cyan] as const
+ if(hours<=48)return ['En recuperación','#ffda79'] as const
+ return ['Descanso recomendado',pink] as const
+}
 export function Kpis(){
  const {data,error}=usePerformance()
  const [days,set]=useState('90')
@@ -86,6 +114,9 @@ export function Kpis(){
  const predict=(meters:number)=>baseRecord?baseRecord.seconds*Math.pow(meters/baseRecord.meters,1.06):null
  const h=data.health
  const hasHealth=h&&(h.restHR!=null||h.hrv!=null||h.sleepScore!=null||h.bodyBattery!=null)
+ const tStatus=trainingStatus(last?.balance??null,acwr)
+ const recHours=estimateRecoveryHours(last?.atl??null,last?.balance??null,acwr,h?.bodyBattery??null,h?.sleepScore??null)
+ const recInfo=recHours!=null?recoveryLabel(recHours):null
  return <div className="stack kpis">
  <div className="stats">
  {keys.slice(0,2).map(key=>{
@@ -103,6 +134,31 @@ export function Kpis(){
  <section className="glass stat"><div className="flex gap-2 items-center"><Zap color={violet} size={19}/>Training Effect · Anaeróbico</div><strong>{anaerobicAvg==null?'—':num(anaerobicAvg,1)} <em>/ 5.0</em></strong><small>Media en {teRows.filter(t=>t.anaerobic!=null).length} sesiones</small></section>
  <section className="glass stat"><div className="flex gap-2 items-center"><HeartPulse color={pink} size={19}/>Umbral · LTHR / FTP</div><strong>{lthr!=null?lthr:'—'} <em>ppm</em></strong><small>{data.profile?`FTP ${data.profile.ftp} W (${num(wkg??0,2)} W/kg)`:'Perfil de atleta'}</small></section>
  <section className="glass stat"><div className="flex gap-2 items-center"><Moon color={lime} size={19}/>Recuperación · Connect+</div><strong>{h.bodyBattery!=null?num(h.bodyBattery):h.sleepScore!=null?num(h.sleepScore):h.hrv!=null?num(h.hrv):'—'} {h.hrv!=null&&h.bodyBattery==null&&<em>ms</em>}</strong><small>{hasHealth?[h.restHR!=null&&`FCR ${num(h.restHR)}`,h.hrv!=null&&`HRV ${num(h.hrv)} ms`,h.sleepScore!=null&&`Sueño ${num(h.sleepScore)}`].filter(Boolean).join(' · '):'Sin datos biométricos sincronizados'}</small></section>
+ </div>
+
+ <div className="columns">
+ <section className="glass">
+  <div className="between flex-wrap gap-2">
+   <h2><Clock color={recInfo?.[1]??cyan}/>Recuperación estimada</h2>
+   {recInfo&&<span className="badge" style={{color:recInfo[1],borderColor:recInfo[1]+'55'}}>{recInfo[0]}</span>}
+  </div>
+  <div className="big-measure">{recHours!=null?`${recHours} h`:'—'} <small>{recHours!=null?'restantes estimadas':'sin carga reciente'}</small></div>
+  {recHours!=null&&<div className="track mt-3"><div style={{background:recInfo![1],width:Math.min(100,Math.max(4,(recHours/72)*100))+'%'}}/></div>}
+  <small className="mt-3 block">Estimación basada en fatiga aguda (ATL {last?num(last.atl,1):'—'}), forma (TSB {last?num(last.balance,1):'—'}){h?.bodyBattery!=null?`, Body Battery ${num(h.bodyBattery)}`:''}{h?.sleepScore!=null?` y sueño ${num(h.sleepScore)}/100`:''}.</small>
+ </section>
+ <section className="glass">
+  <div className="between flex-wrap gap-2">
+   <h2><Activity color={tStatus[1]}/>Estado de entrenamiento</h2>
+   <span className="badge" style={{color:tStatus[1],borderColor:tStatus[1]+'55'}}>{tStatus[0]}</span>
+  </div>
+  <div className="big-measure" style={{color:tStatus[1]}}>{tStatus[0]}</div>
+  <small className="mt-2 block">{tStatus[2]}</small>
+  <div className="flex gap-4 flex-wrap mt-3">
+   <small><strong>ACWR:</strong> {acwr!=null?num(acwr,2):'—'} {acwrInfo?<span style={{color:acwrInfo[1]}}>({acwrInfo[0]})</span>:''}</small>
+   <small><strong>TSB:</strong> {last!=null?num(last.balance,1):'—'}</small>
+   <small><strong>CTL / ATL:</strong> {last!=null?`${num(last.ctl,1)} / ${num(last.atl,1)}`:'—'}</small>
+  </div>
+ </section>
  </div>
 
  <div className="columns"><section className="glass"><div className="between flex-wrap"><h2><Gauge/>Evolución del VO₂ máx.</h2><Select label="Periodo de gráficas" value={days} set={set}>{[30,90,365].map(n=><option key={n} value={n}>{n} días</option>)}<option value="all">Todo</option></Select></div>
