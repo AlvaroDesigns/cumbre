@@ -257,7 +257,13 @@ export function Heat({
   const { data, error } = useData<Record<string, number>>(
     'dashboard/yearly?from=' + first + '&to=' + last + (sport ? '&sport=' + sport : ''),
   )
-  if (!data) return <Pending error={error} />
+  if (!data) {
+    return error ? (
+      <Pending error={error} />
+    ) : (
+      <div className="skel skel-bar" style={{ height: 112, borderRadius: 12 }} aria-busy="true" />
+    )
+  }
   return (
     <div className="overflow-auto">
       <div className="heat">
@@ -369,7 +375,15 @@ export function Activities({ query, open }: Props) {
         </label>
       </div>
       {!data ? (
-        <Pending error={error} />
+        error ? (
+          <Pending error={error} />
+        ) : (
+          <div className="stack" aria-busy="true" aria-label="Cargando actividades">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="skel skel-bar" style={{ height: 52, borderRadius: 12 }} />
+            ))}
+          </div>
+        )
       ) : !data.items.length ? (
         <p>Sin resultados. Prueba otro filtro.</p>
       ) : (
