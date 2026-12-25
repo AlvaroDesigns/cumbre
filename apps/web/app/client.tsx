@@ -434,7 +434,9 @@ function Shell({ path, session }: { path: string; session: Session }) {
             <div>
               <p>
                 {filtering
-                  ? 'Temporada ' + to.slice(0, 4)
+                  ? session.name
+                    ? 'Hola, ' + session.name.trim().split(/\s+/)[0]
+                    : 'Hola'
                   : date(today(), { weekday: 'long', day: 'numeric', month: 'long' })}
               </p>
               <h1>{title}</h1>
