@@ -125,7 +125,7 @@ export const distances=[1000,5000,10000,21098,42195]
 export type Oxygen={day:string;metric:string;value:number}
 export type RecordTime={meters:number;seconds:number;day:string}
 export type TrainingEffectPoint={day:string;aerobic:number|null;anaerobic:number|null;load:number|null;title:string;sport:string}
-export type HealthSnapshot={day:string|null;restHR:number|null;hrv:number|null;sleepScore:number|null;sleepSeconds:number|null;bodyBattery:number|null;stress:number|null}
+export type HealthSnapshot={day:string|null;restHR:number|null;hrv:number|null;sleepScore:number|null;sleepSeconds:number|null;bodyBattery:number|null;stress:number|null;recoveryHours?:number|null;readinessScore?:number|null}
 export type Performance={
  oxygen:Oxygen[];zones:Zones; records:RecordTime[]; targetCtl:number|null;
  fitness:{day:string;ctl:number;atl:number;tss:number;balance:number}[];coverage:{known:number;total:number};

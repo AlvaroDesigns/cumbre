@@ -115,7 +115,8 @@ export function Kpis(){
  const h=data.health
  const hasHealth=h&&(h.restHR!=null||h.hrv!=null||h.sleepScore!=null||h.bodyBattery!=null)
  const tStatus=trainingStatus(last?.balance??null,acwr)
- const recHours=estimateRecoveryHours(last?.atl??null,last?.balance??null,acwr,h?.bodyBattery??null,h?.sleepScore??null)
+ const realRecHours=h?.recoveryHours!=null?Math.round(h.recoveryHours):null
+ const recHours=realRecHours??estimateRecoveryHours(last?.atl??null,last?.balance??null,acwr,h?.bodyBattery??null,h?.sleepScore??null)
  const recInfo=recHours!=null?recoveryLabel(recHours):null
  return <div className="stack kpis">
  <div className="stats">
@@ -139,12 +140,12 @@ export function Kpis(){
  <div className="columns">
  <section className="glass">
   <div className="between flex-wrap gap-2">
-   <h2><Clock color={recInfo?.[1]??cyan}/>Recuperación estimada</h2>
+   <h2><Clock color={recInfo?.[1]??cyan}/>{realRecHours!=null?'Tiempo de recuperación':'Recuperación estimada'}</h2>
    {recInfo&&<span className="badge" style={{color:recInfo[1],borderColor:recInfo[1]+'55'}}>{recInfo[0]}</span>}
   </div>
-  <div className="big-measure">{recHours!=null?`${recHours} h`:'—'} <small>{recHours!=null?'restantes estimadas':'sin carga reciente'}</small></div>
+  <div className="big-measure">{recHours!=null?`${recHours} h`:'—'} <small>{realRecHours!=null?'según tu reloj Garmin':'restantes estimadas'}</small></div>
   {recHours!=null&&<div className="track mt-3"><div style={{background:recInfo![1],width:Math.min(100,Math.max(4,(recHours/72)*100))+'%'}}/></div>}
-  <small className="mt-3 block">Estimación basada en fatiga aguda (ATL {last?num(last.atl,1):'—'}), forma (TSB {last?num(last.balance,1):'—'}){h?.bodyBattery!=null?`, Body Battery ${num(h.bodyBattery)}`:''}{h?.sleepScore!=null?` y sueño ${num(h.sleepScore)}/100`:''}.</small>
+  <small className="mt-3 block">{realRecHours!=null?`Dato directo de Garmin Training Readiness${h?.readinessScore!=null?` · Disposición ${num(h.readinessScore,0)}/100`:''}.`:`Estimación basada en fatiga aguda (ATL ${last?num(last.atl,1):'—'}), forma (TSB ${last?num(last.balance,1):'—'})${h?.bodyBattery!=null?`, Body Battery ${num(h.bodyBattery)}`:''}${h?.sleepScore!=null?` y sueño ${num(h.sleepScore)}/100`:''}.`}</small>
  </section>
  <section className="glass">
   <div className="between flex-wrap gap-2">

@@ -126,6 +126,8 @@ export type HrvSleepEntry = {
   bodyBattery?: number | null
   stress?: number | null
   restHR?: number | null
+  recoveryHours?: number | null
+  readinessScore?: number | null
 }
 const hrvDailySchema = z.object({
   hrvSummaries: z
@@ -449,8 +451,26 @@ export class Garmin {
       const restHR = sm?.restingHeartRate ?? null
       const prev = out.get(d)
       const hrv = (parsed?.success ? parsed.data.hrvSummary?.lastNightAvg : null) ?? prev?.hrv ?? null
-      if (hrv != null || sleepSeconds != null || phases || bodyBattery != null || restHR != null) {
-        out.set(d, { day: d, hrv, sleepSeconds, sleepScore, phases, bodyBattery, stress, restHR })
+      let recoveryHours: number | null = null
+      let readinessScore: number | null = null
+      if (d === to) {
+        const readyRes = await this.send('/metrics-service/metrics/trainingreadiness/' + d).catch(() => null)
+        if (readyRes?.ok) {
+          const raw = (await readyRes.json().catch(() => null)) as unknown
+          const list = Array.isArray(raw) ? raw : raw ? [raw] : []
+          const lastReady = [...list]
+            .reverse()
+            .find((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+          if (lastReady) {
+            const rt = Number(lastReady.recoveryTime)
+            if (Number.isFinite(rt) && rt >= 0) recoveryHours = Math.round(rt / 60)
+            const sc = Number(lastReady.score)
+            if (Number.isFinite(sc) && sc >= 0) readinessScore = Math.round(sc)
+          }
+        }
+      }
+      if (hrv != null || sleepSeconds != null || phases || bodyBattery != null || restHR != null || recoveryHours != null || readinessScore != null) {
+        out.set(d, { day: d, hrv, sleepSeconds, sleepScore, phases, bodyBattery, stress, restHR, recoveryHours, readinessScore })
       }
     }
     return [...out.values()]

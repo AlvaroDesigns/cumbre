@@ -208,6 +208,22 @@ export class Sync {
       })
     }
     const healthRows = hrvSleep.filter((x) => x.bodyBattery != null || x.stress != null || x.restHR != null)
+    const metricRows = hrvSleep.flatMap((x) => {
+      const items: { userId: string; source: string; metric: string; day: string; value: number }[] = []
+      if (x.recoveryHours != null) {
+        items.push({ userId: uid, source: provider, metric: 'recovery.hours', day: x.day, value: x.recoveryHours })
+      }
+      if (x.readinessScore != null) {
+        items.push({ userId: uid, source: provider, metric: 'readiness.score', day: x.day, value: x.readinessScore })
+      }
+      return items
+    })
+    if (metricRows.length) {
+      await this.db.performanceMetric.deleteMany({
+        where: { userId: uid, source: provider, OR: metricRows.map(({ day, metric }) => ({ day, metric })) },
+      })
+      await this.db.performanceMetric.createMany({ data: metricRows })
+    }
     if (healthRows.length) {
       await this.db.dailyHealth.deleteMany({
         where: { userId: uid, day: { in: healthRows.map((x) => x.day) } },
@@ -397,6 +413,22 @@ export class Sync {
                   })
                 }
                 const healthRows = hrvSleep.filter((x) => x.bodyBattery != null || x.stress != null || x.restHR != null)
+    const metricRows = hrvSleep.flatMap((x) => {
+      const items: { userId: string; source: string; metric: string; day: string; value: number }[] = []
+      if (x.recoveryHours != null) {
+        items.push({ userId: uid, source: provider, metric: 'recovery.hours', day: x.day, value: x.recoveryHours })
+      }
+      if (x.readinessScore != null) {
+        items.push({ userId: uid, source: provider, metric: 'readiness.score', day: x.day, value: x.readinessScore })
+      }
+      return items
+    })
+    if (metricRows.length) {
+      await this.db.performanceMetric.deleteMany({
+        where: { userId: uid, source: provider, OR: metricRows.map(({ day, metric }) => ({ day, metric })) },
+      })
+      await this.db.performanceMetric.createMany({ data: metricRows })
+    }
                 if (healthRows.length) {
                   await tx.dailyHealth.deleteMany({
                     where: { userId: uid, day: { in: healthRows.map((x) => x.day) } },

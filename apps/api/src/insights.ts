@@ -35,7 +35,7 @@ export class InsightsController{
  async overview(@Req() req?:AuthedRequest){
  const id=uid(req)
  const end=today(),week=monday(end)
- const [rows,readings,integration,settings,weekly,races,blocks,profile,dailyHealth,sleep,hrv]=await Promise.all([
+ const [rows,readings,integration,settings,weekly,races,blocks,profile,dailyHealth,sleep,hrv,recoveryMetric,readinessMetric]=await Promise.all([
  this.db.activity.findMany({where:{userId:id,day:{lte:end}},select:{day:true,sport:true,title:true,tss:true,load:true,insights:true}}),
  this.db.performanceMetric.findMany({where:{userId:id,source:provider,metric:{startsWith:'vo2.'}},orderBy:{day:'asc'},select:{day:true,value:true,metric:true}}),
  this.db.integration.findUnique({where:{userId_provider:{userId:id,provider}}}),
@@ -46,10 +46,12 @@ export class InsightsController{
  this.db.athleteProfile.findUnique({where:{userId:id},select:{weight:true,ftp:true,ftpEstimated:true}}),
  this.db.dailyHealth.findFirst({where:{userId:id,day:{lte:end}},orderBy:{day:'desc'}}),
  this.db.sleepRecord.findFirst({where:{userId:id,day:{lte:end}},orderBy:{day:'desc'}}),
- this.db.heartRateVariability.findFirst({where:{userId:id,day:{lte:end}},orderBy:{day:'desc'}})
+ this.db.heartRateVariability.findFirst({where:{userId:id,day:{lte:end}},orderBy:{day:'desc'}}),
+ this.db.performanceMetric.findFirst({where:{userId:id,source:provider,metric:'recovery.hours',day:{lte:end}},orderBy:{day:'desc'},select:{value:true,day:true}}),
+ this.db.performanceMetric.findFirst({where:{userId:id,source:provider,metric:'readiness.score',day:{lte:end}},orderBy:{day:'desc'},select:{value:true,day:true}})
  ])
  const oxygen=readings.map(o=>({...o,metric:o.metric.slice(4)}))
- const healthDay=[dailyHealth?.day,sleep?.day,hrv?.day].filter((d):d is string=>Boolean(d)).sort().at(-1)??null
+ const healthDay=[dailyHealth?.day,sleep?.day,hrv?.day,recoveryMetric?.day].filter((d):d is string=>Boolean(d)).sort().at(-1)??null
  return {
   ...performance(rows,end),
   oxygen,
@@ -66,7 +68,9 @@ export class InsightsController{
    sleepScore:sleep?.score??null,
    sleepSeconds:sleep?.seconds??null,
    bodyBattery:dailyHealth?.bodyBattery??null,
-   stress:dailyHealth?.stress??null
+   stress:dailyHealth?.stress??null,
+   recoveryHours:recoveryMetric?.value??null,
+   readinessScore:readinessMetric?.value??null
   }
  }
  }
