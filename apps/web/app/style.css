@@ -2621,3 +2621,48 @@ dialog.wrapped-modal-backdrop:not([open]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Sleep header controls & readability */
+.insight-banner {
+  text-shadow: 0 2px 14px rgba(5, 10, 22, 0.55);
+}
+
+.sleep-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sleep-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(15, 25, 42, 0.55);
+  border: 1px solid var(--edge);
+  backdrop-filter: blur(14px);
+}
+
+.sleep-nav-group .select {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .sleep-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sleep-nav-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .sleep-add-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

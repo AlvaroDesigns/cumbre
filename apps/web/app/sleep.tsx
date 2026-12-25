@@ -303,9 +303,9 @@ export function Sleep() {
             {validNights.length} noches · {validHrvs.length} lecturas HRV.
           </small>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          {days !== 'all' && (
-            <div className="flex items-center gap-1">
+        <div className="sleep-controls">
+          <div className="sleep-nav-group">
+            {days !== 'all' && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -314,6 +314,14 @@ export function Sleep() {
               >
                 <ChevronLeft />
               </Button>
+            )}
+            <Select label="Periodo de sueño" value={days} set={setDays}>
+              <option value="7">Semana (7 días)</option>
+              <option value="30">30 días</option>
+              <option value="90">90 días</option>
+              <option value="all">Todo</option>
+            </Select>
+            {days !== 'all' && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -323,15 +331,9 @@ export function Sleep() {
               >
                 <ChevronRight />
               </Button>
-            </div>
-          )}
-          <Select label="Periodo de sueño" value={days} set={setDays}>
-            <option value="7">Semana (7 días)</option>
-            <option value="30">30 días</option>
-            <option value="90">90 días</option>
-            <option value="all">Todo</option>
-          </Select>
-          <Button onClick={() => setModal(true)}>
+            )}
+          </div>
+          <Button className="sleep-add-btn" onClick={() => setModal(true)}>
             <Plus size={16} /> Registrar sueño
           </Button>
         </div>
@@ -355,7 +357,9 @@ export function Sleep() {
           <strong>{coachTargetMin != null ? formatHours(coachTargetMin / 60) : formatHours(avg7)}</strong>
           <small>
             {coachTargetMin != null
-              ? `Recomendado hoy${latestCoach?.baselineMin ? ` (base ${formatHours(latestCoach.baselineMin / 60)})` : ''}`
+              ? latestCoach?.baselineMin
+                ? `Base ${formatHours(latestCoach.baselineMin / 60)}`
+                : 'Recomendado hoy'
               : `Media 7d (${last7.length} noches)`}
           </small>
         </section>
