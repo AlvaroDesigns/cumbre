@@ -1,8 +1,35 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { ExternalLink, History, RefreshCw, ShieldCheck, UploadCloud, Watch } from 'lucide-react'
 import { Button } from '@cumbre/ui'
 import { Log, Profile, Status, type DeviceProvider } from '@cumbre/types'
 import { useData, stamp, api, Pending, setAuthToken } from './shared'
+
+function GarminMark() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden>
+      <path d="M16 4L29 26H3L16 4Z" fill="#007CC3" />
+    </svg>
+  )
+}
+
+function StravaMark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M10.4 3L5 14h4l1.4-2.8L11.8 14h4L10.4 3Z" fill="#fc5200" />
+      <path d="M14.3 14l-1.9 3.8L10.5 14H7.7l4.7 9 4.7-9h-2.8Z" fill="#ff8f5c" />
+    </svg>
+  )
+}
+
+function XiaomiMark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 32 32" fill="none" aria-hidden>
+      <rect x="2" y="2" width="28" height="28" rx="8" fill="#FF6900" />
+      <path d="M9 22V12h6c2.2 0 3.5 1.3 3.5 3.5V22h-2.5v-6.2c0-.9-.5-1.5-1.4-1.5H11.5V22H9Zm4.2 0v-5h2.2v5h-2.2Zm7.3 0V12H23v10h-2.5Z" fill="#fff" />
+    </svg>
+  )
+}
 type StravaStatus = {
   configured: boolean
   since: string
@@ -90,79 +117,115 @@ export function Integrations({
   const stravaBusy = runStrava.isPending || strava?.latest?.status === 'running'
   return (
     <div className="stack">
-      <div className="pair">
-        <section className="glass">
-          <h2>
-            {deviceTitle} {s?.demo && '· Demostración'}
-          </h2>
-          {s && (
-            <div className="my-4">
-              <p>
-                {s.demo
-                  ? 'Datos simulados. El dispositivo está en modo demostración.'
-                  : !s.configured
-                    ? 'Configura la clave de tu dispositivo más abajo o en el servidor.'
-                    : s.deviceProvider === 'xiaomi'
-                      ? `Dispositivo ${s.deviceModel || 'Xiaomi'} vinculado con clave guardada.`
-                      : s.enabled
-                        ? 'Sincronización automática cada ' + s.interval + ' minutos'
-                        : 'Sincronización automática desactivada'}
-              </p>
-              <p>
-                Desde {s.since} · Última actualización correcta ·{' '}
-                {s.lastSuccess ? stamp(s.lastSuccess) : 'Pendiente'}
-              </p>
+      <div className="int-grid">
+        <section className="glass int-card">
+          <div className="int-head">
+            <div className="int-brand">
+              <div className="int-icon garmin">
+                {s?.deviceProvider === 'xiaomi' ? <XiaomiMark /> : s?.deviceProvider === 'strava' ? <StravaMark /> : <GarminMark />}
+              </div>
+              <div>
+                <h2>{deviceTitle}</h2>
+                <small>
+                  {s?.demo
+                    ? 'Modo demostración activo'
+                    : s?.enabled
+                      ? `Auto-sync cada ${s.interval} min`
+                      : 'Sincronización manual'}
+                </small>
+              </div>
             </div>
-          )}
-          <div className="flex flex-wrap gap-3">
+            <span className={'int-status ' + (s?.demo ? 'demo' : s?.configured ? 'ok' : 'off')}>
+              <i />
+              {s?.demo ? 'Demo' : s?.configured ? 'Conectado' : 'Pendiente'}
+            </span>
+          </div>
+
+          <p className="int-desc">
+            {s?.demo
+              ? 'Datos simulados para probar el panel sin cuenta vinculada.'
+              : !s?.configured
+                ? 'Configura la clave de tu dispositivo más abajo o en el servidor.'
+                : s.deviceProvider === 'xiaomi'
+                  ? `Dispositivo ${s.deviceModel || 'Xiaomi'} vinculado con clave guardada.`
+                  : 'Actividades, zonas cardíacas, sueño, HRV y métricas avanzadas.'}
+          </p>
+
+          <div className="int-meta">
+            <div>
+              <small>Desde</small>
+              <strong>{s?.since ?? '—'}</strong>
+            </div>
+            <div>
+              <small>Última actualización</small>
+              <strong>{s?.lastSuccess ? stamp(s.lastSuccess) : 'Pendiente'}</strong>
+            </div>
+          </div>
+
+          <div className="int-actions">
             <Button disabled={busy || !s?.configured} onClick={() => run('sync')}>
+              <RefreshCw size={15} className={busy ? 'animate-spin' : ''} />
               {busy ? 'Sincronizando…' : 'Sincronizar ahora'}
             </Button>
             <Button disabled={busy || !s?.configured} variant="outline" onClick={() => run('backfill')}>
-              Reimportar histórico
+              <History size={15} />
+              Histórico
             </Button>
           </div>
         </section>
 
-        <section className="glass">
-          <div className="between">
-            <h2>Strava</h2>
-            <Button variant="outline" onClick={() => setStravaConfig((v) => !v)}>
-              {stravaConfig ? 'Cerrar' : strava?.configured ? 'Cambiar token' : 'Conectar Strava'}
-            </Button>
+        <section className="glass int-card">
+          <div className="int-head">
+            <div className="int-brand">
+              <div className="int-icon strava">
+                <StravaMark />
+              </div>
+              <div>
+                <h2>Strava</h2>
+                <small>API v3 · OAuth 2.0</small>
+              </div>
+            </div>
+            <span className={'int-status ' + (strava?.configured ? 'ok' : 'off')}>
+              <i />
+              {strava?.configured ? 'Conectado' : 'Sin conectar'}
+            </span>
           </div>
+
           {!stravaConfig ? (
             <>
-              <div className="my-4">
-                <p>
-                  {strava?.configured
-                    ? 'Cuenta de Strava conectada (API v3).'
-                    : 'Conecta tu cuenta de Strava para importar actividades.'}
-                </p>
-                <p>
-                  {strava
-                    ? `Desde ${strava.since} · Última actualización · ${strava.lastSuccess ? stamp(strava.lastSuccess) : 'Pendiente'}`
-                    : 'Cargando estado…'}
-                </p>
-                {strava?.latest?.error && <p role="alert">{strava.latest.error}</p>}
+              <p className="int-desc">
+                {strava?.configured
+                  ? 'Cuenta vinculada para importar entrenamientos desde Strava.'
+                  : 'Conecta tu cuenta de Strava para sincronizar carreras, ciclismo y más.'}
+              </p>
+
+              <div className="int-meta">
+                <div>
+                  <small>Desde</small>
+                  <strong>{strava?.since ?? '—'}</strong>
+                </div>
+                <div>
+                  <small>Última actualización</small>
+                  <strong>{strava?.lastSuccess ? stamp(strava.lastSuccess) : 'Pendiente'}</strong>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-3">
+
+              {strava?.latest?.error && <p role="alert">{strava.latest.error}</p>}
+
+              <div className="int-actions">
                 <Button disabled={stravaBusy || !strava?.configured} onClick={() => runStrava.mutate('sync')}>
-                  {stravaBusy ? 'Sincronizando…' : 'Sincronizar ahora'}
+                  <RefreshCw size={15} className={stravaBusy ? 'animate-spin' : ''} />
+                  {stravaBusy ? 'Sincronizando…' : 'Sincronizar'}
                 </Button>
-                <Button
-                  disabled={stravaBusy || !strava?.configured}
-                  variant="outline"
-                  onClick={() => runStrava.mutate('backfill')}
-                >
-                  Reimportar histórico
+                <Button variant="outline" onClick={() => setStravaConfig(true)}>
+                  {strava?.configured ? 'Configurar' : 'Conectar Strava'}
                 </Button>
               </div>
               {runStrava.error && <p role="alert">{runStrava.error.message}</p>}
             </>
           ) : (
             <form
-              className="mt-4"
+              className="mt-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 const f = new FormData(e.currentTarget)
@@ -183,18 +246,16 @@ export function Integrations({
               }}
             >
               <small className="mb-3">
-                El token rápido de Strava solo tiene permiso <code>read</code>. Para leer tus actividades, introduce tu{' '}
-                <strong>ID de cliente</strong> y <strong>Secreto de cliente</strong> y pulsa{' '}
-                <strong>Autorizar con Strava</strong> (asegúrate de tener <code>localhost</code> como dominio de
-                devolución de llamada en Strava).
+                Introduce tu <strong>Client ID</strong> y <strong>Client Secret</strong> para autorizar con OAuth (permiso{' '}
+                <code>activity:read_all</code>).
               </small>
               <div className="pair">
                 <label>
-                  ID de cliente (Client ID)
+                  Client ID
                   <input name="clientId" maxLength={64} placeholder="Ej. 148980" />
                 </label>
                 <label>
-                  Secreto de cliente (Client Secret)
+                  Client Secret
                   <input name="clientSecret" type="password" maxLength={128} />
                 </label>
               </div>
@@ -204,24 +265,41 @@ export function Integrations({
                 target="_blank"
                 rel="noreferrer"
               >
-                Ver ID y Secreto en Strava API →
+                Abrir Strava API Settings <ExternalLink size={12} />
               </a>
               <label>
-                Access Token (solo si ya tiene permiso activity:read_all)
-                <input name="accessToken" type="password" minLength={6} maxLength={512} placeholder="Opcional si autorizas con OAuth" />
+                Access Token (opcional si usas OAuth)
+                <input name="accessToken" type="password" minLength={6} maxLength={512} />
               </label>
               <label>
                 Refresh Token (opcional)
                 <input name="refreshToken" type="password" maxLength={256} />
               </label>
-              <Button disabled={saveStrava.isPending}>Autorizar con Strava / Guardar</Button>
+              <div className="int-actions">
+                <Button disabled={saveStrava.isPending}>Autorizar / Guardar</Button>
+                <Button type="button" variant="outline" onClick={() => setStravaConfig(false)}>
+                  Cancelar
+                </Button>
+              </div>
               {saveStrava.error && <p role="alert">{saveStrava.error.message}</p>}
             </form>
           )}
         </section>
       </div>
-      <section className="glass">
-        <h2>Dispositivo y credenciales</h2>
+
+      <section className="glass int-card">
+        <div className="int-head">
+          <div className="int-brand">
+            <div className="int-icon neutral">
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <h2>Dispositivo y credenciales</h2>
+              <small>Las claves se almacenan cifradas en el servidor</small>
+            </div>
+          </div>
+        </div>
+
         <form
           className="mt-4"
           onSubmit={(e) => {
@@ -229,25 +307,35 @@ export function Integrations({
             saveDevice.mutate(new FormData(e.currentTarget))
           }}
         >
-          <div className="pair">
-            <label>
-              Marca / Ecosistema
-              <select
-                value={provider}
-                onChange={(e) => {
-                  const next = e.target.value as DeviceProvider
-                  setProvider(next)
-                  if (next === 'xiaomi' && !model) setModel('Xiaomi Watch S2')
+          <div className="int-providers" role="radiogroup" aria-label="Marca o ecosistema">
+            {(
+              [
+                ['garmin', 'Garmin', <GarminMark key="g" />],
+                ['strava', 'Strava', <StravaMark key="s" />],
+                ['xiaomi', 'Xiaomi', <XiaomiMark key="x" />],
+                ['other', 'Otro', <Watch key="o" size={20} />],
+              ] as const
+            ).map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={provider === key}
+                className={'int-provider-btn ' + (provider === key ? 'active' : '')}
+                onClick={() => {
+                  setProvider(key)
+                  if (key === 'xiaomi' && !model) setModel('Xiaomi Watch S2')
                 }}
               >
-                <option value="garmin">Garmin (Personal API)</option>
-                <option value="strava">Strava (API v3 / OAuth)</option>
-                <option value="xiaomi">Xiaomi (Watch S2 / S3 / Mi Fitness)</option>
-                <option value="other">Otro dispositivo / Manual</option>
-              </select>
-            </label>
+                {icon}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="pair mt-4">
             <label>
-              Modelo
+              Modelo del dispositivo
               <input
                 name="deviceModel"
                 value={model}
@@ -256,28 +344,28 @@ export function Integrations({
                 placeholder={provider === 'xiaomi' ? 'Xiaomi Watch S2' : 'Forerunner 965'}
               />
             </label>
+            {provider !== 'other' && (
+              <label>
+                {provider === 'garmin'
+                  ? 'Garmin Personal API Key'
+                  : provider === 'strava'
+                    ? 'Strava Access Token'
+                    : 'Token / Clave de Mi Fitness (Zepp)'}
+                <input
+                  name="apiKey"
+                  type="password"
+                  minLength={6}
+                  maxLength={512}
+                  required
+                  placeholder={
+                    provider === 'strava'
+                      ? 'Pega tu Access Token de Strava'
+                      : 'Introduce la nueva clave o token'
+                  }
+                />
+              </label>
+            )}
           </div>
-          {provider !== 'other' && (
-            <label>
-              {provider === 'garmin'
-                ? 'Garmin Personal API Key'
-                : provider === 'strava'
-                  ? 'Strava Access Token'
-                  : 'Token / Clave de Mi Fitness (Zepp)'}
-              <input
-                name="apiKey"
-                type="password"
-                minLength={6}
-                maxLength={512}
-                required
-                placeholder={
-                  provider === 'strava'
-                    ? 'Pega tu Access Token de Strava'
-                    : 'Introduce la nueva clave o token para guardar'
-                }
-              />
-            </label>
-          )}
           {provider === 'strava' && (
             <>
               <small className="mb-2">
@@ -299,17 +387,27 @@ export function Integrations({
               </label>
             </>
           )}
-          <Button disabled={saveDevice.isPending}>Guardar dispositivo</Button>
+          <div className="int-actions">
+            <Button disabled={saveDevice.isPending}>Guardar dispositivo</Button>
+          </div>
           {saveDevice.isSuccess && <p role="status">Dispositivo y clave actualizados.</p>}
           {saveDevice.error && <p role="alert">{saveDevice.error.message}</p>}
         </form>
       </section>
 
-      <section className="glass">
-        <h2>Importar archivos (Xiaomi, Apple Watch, .fit / .gpx / .tcx / .zip)</h2>
-        <p className="mt-2">
-          Sube entrenamientos exportados desde Xiaomi Mi Fitness, Apple Health o cualquier reloj compatible.
-        </p>
+      <section className="glass int-card">
+        <div className="int-head">
+          <div className="int-brand">
+            <div className="int-icon neutral">
+              <UploadCloud size={20} />
+            </div>
+            <div>
+              <h2>Importar archivos</h2>
+              <small>Xiaomi Mi Fitness, Apple Health, Garmin (.fit, .gpx, .tcx, .zip)</small>
+            </div>
+          </div>
+        </div>
+
         <form
           className="mt-4"
           onSubmit={(e) => {
@@ -337,9 +435,12 @@ export function Integrations({
               <input name="activityFile" type="file" accept=".fit,.gpx,.tcx,.zip" required />
             </label>
           </div>
-          <Button disabled={importFile.isPending}>
-            {importFile.isPending ? 'Importando…' : 'Importar actividades'}
-          </Button>
+          <div className="int-actions">
+            <Button disabled={importFile.isPending}>
+              <UploadCloud size={15} />
+              {importFile.isPending ? 'Importando…' : 'Importar actividades'}
+            </Button>
+          </div>
           {importFile.isSuccess && (
             <p role="status">
               Importación completada: {importFile.data.imported} actividad(es) guardadas.
