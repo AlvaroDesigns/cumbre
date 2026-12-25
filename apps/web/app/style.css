@@ -1250,6 +1250,9 @@ input[type='checkbox'] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
 }
+.season-mid.two {
+  grid-template-columns: minmax(290px, 1fr) minmax(0, 1.6fr);
+}
 .race-bars {
   display: grid;
   gap: 10px;

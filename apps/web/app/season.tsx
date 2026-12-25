@@ -271,13 +271,14 @@ export function Season() {
             ))}
           </div>
           <div className="timeline-blocks">
-            <div className="timeline-today" style={{ left: pct(now) + '%' }}>
-              <span>Hoy</span>
-            </div>
-            {data.blocks.length === 0 && (
-              <p className="timeline-empty">
+            {data.blocks.length === 0 ? (
+              <p className="timeline-empty" style={{ textAlign: 'center', width: '100%' }}>
                 Sin bloques definidos. Pulsa «+ Bloque» para planificar fases (Base, Construcción, Competición…).
               </p>
+            ) : (
+              <div className="timeline-today" style={{ left: pct(now) + '%' }}>
+                <span>Hoy</span>
+              </div>
             )}
             {data.blocks.map((b) => {
               const left = pct(b.fromDay)
@@ -310,7 +311,7 @@ export function Season() {
         </div>
       </section>
 
-      <div className="season-mid">
+      <div className={'season-mid' + (upcoming.slice(0, 2).length < 2 ? ' two' : '')}>
         {upcoming.slice(0, 2).map((r) => {
           const best = r.actualSeconds ?? bestFor(r.meters)
           const target = r.targetSeconds
