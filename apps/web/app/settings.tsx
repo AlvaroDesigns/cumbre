@@ -549,7 +549,19 @@ export function Settings({
                 </div>
               </div>
               {!data ? (
-                <Pending error={error} />
+                error ? (
+                  <Pending error={error} />
+                ) : (
+                  <div className="stack mt-2" aria-busy="true" aria-label="Cargando perfil">
+                    <div className="pair">
+                      <div className="skel skel-bar" style={{ height: 42, borderRadius: 12 }} />
+                      <div className="skel skel-bar" style={{ height: 42, borderRadius: 12 }} />
+                      <div className="skel skel-bar" style={{ height: 42, borderRadius: 12 }} />
+                      <div className="skel skel-bar" style={{ height: 42, borderRadius: 12 }} />
+                    </div>
+                    <div className="skel skel-bar" style={{ height: 40, width: 140, borderRadius: 999 }} />
+                  </div>
+                )
               ) : (
                 <form
                   className="mt-2"
