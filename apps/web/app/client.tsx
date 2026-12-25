@@ -46,7 +46,7 @@ import { Status, today } from '@cumbre/types'
 import { Dashboard, Activities } from './dashboard'
 import Calendar from './calendar'
 import { Settings } from './settings'
-import { Kpis } from './kpis'
+import { Kpis, KpisSkeleton } from './kpis'
 import { Strength } from './strength'
 import { Season } from './season'
 import { Sleep } from './sleep'
@@ -670,7 +670,13 @@ function Access() {
               <div className="skel skel-sm mb-2" />
               <div className="skel skel-hero" />
             </div>
-            <Pending error={error} />
+            {error ? (
+              <Pending error={error} />
+            ) : path === 'kpis' ? (
+              <KpisSkeleton />
+            ) : (
+              <Pending />
+            )}
           </main>
         </>
       )

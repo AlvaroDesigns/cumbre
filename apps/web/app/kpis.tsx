@@ -91,7 +91,7 @@ function recoveryLabel(hours:number){
  if(hours<=48)return ['En recuperación','#ffda79'] as const
  return ['Descanso recomendado',pink] as const
 }
-function KpisSkeleton(){
+export function KpisSkeleton(){
  const stat=<section className="glass stat"><div className="skel skel-sm"/><div className="skel skel-lg mt-2"/><div className="skel skel-sm mt-2"/></section>
  const chart=<section className="glass"><div className="skel skel-sm" style={{width:'42%'}}/><div className="skel skel-bar mt-4" style={{height:210,borderRadius:14}}/><div className="skel skel-sm mt-3" style={{width:'70%'}}/></section>
  return <div className="stack kpis" aria-busy="true" aria-label="Cargando KPIs">
