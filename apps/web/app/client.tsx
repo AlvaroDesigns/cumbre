@@ -23,6 +23,8 @@ import {
   Dumbbell,
   Moon,
   Sparkles,
+  Eye,
+  EyeOff,
 } from 'lucide-react'
 import { Button } from '@cumbre/ui'
 import {
@@ -109,6 +111,7 @@ function Login({ ready, setup, localSetup }: Pick<Session, 'ready' | 'setup' | '
   const cache = useQueryClient()
   const [mode, setMode] = useState<'login' | 'register'>(setup ? 'register' : 'login')
   const [deviceProvider, setDeviceProvider] = useState<'garmin' | 'xiaomi'>('garmin')
+  const [showPassword, setShowPassword] = useState(false)
   const registering = mode === 'register' && localSetup
   const login = useMutation({
     mutationFn: async (form: FormData) => {
@@ -220,14 +223,25 @@ function Login({ ready, setup, localSetup }: Pick<Session, 'ready' | 'setup' | '
             )}
             <label>
               Contraseña
-              <input
-                autoComplete={registering ? 'new-password' : 'current-password'}
-                minLength={registering ? 12 : undefined}
-                maxLength={256}
-                type="password"
-                name="password"
-                required
-              />
+              <div className="password-field">
+                <input
+                  autoComplete={registering ? 'new-password' : 'current-password'}
+                  minLength={registering ? 12 : undefined}
+                  maxLength={256}
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </label>
             {registering && <small>Elige una contraseña de 12 a 256 caracteres.</small>}
             {registering && (
