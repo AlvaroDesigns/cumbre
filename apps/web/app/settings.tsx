@@ -338,6 +338,7 @@ export function Integrations({
               Modelo del dispositivo
               <input
                 name="deviceModel"
+                autoComplete="off"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 maxLength={80}
@@ -354,6 +355,7 @@ export function Integrations({
                 <input
                   name="apiKey"
                   type="password"
+                  autoComplete="new-password"
                   minLength={6}
                   maxLength={512}
                   required
@@ -366,6 +368,14 @@ export function Integrations({
               </label>
             )}
           </div>
+          {provider === 'xiaomi' && (
+            <small className="mb-3">
+              Xiaomi Mi Fitness no dispone de API pública oficial. Para sincronizar tus entrenos tienes dos opciones:{' '}
+              <strong>1)</strong> vincular <strong>Mi Fitness → Strava</strong> y conectar Strava arriba (automática), o{' '}
+              <strong>2)</strong> exportar tus archivos <code>.fit / .gpx / .tcx / .zip</code> y subirlos en{' '}
+              <strong>Importar archivos</strong>.
+            </small>
+          )}
           {provider === 'strava' && (
             <>
               <small className="mb-2">
