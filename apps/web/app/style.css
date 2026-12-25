@@ -2693,3 +2693,111 @@ dialog.wrapped-modal-backdrop:not([open]) {
     justify-content: center;
   }
 }
+
+/* Unified Settings & Integrations tabs */
+.settings-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(15, 25, 42, 0.55);
+  border: 1px solid var(--edge);
+  backdrop-filter: blur(14px);
+}
+
+.settings-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s;
+}
+
+.settings-tabs button[aria-selected='true'] {
+  background: rgba(100, 229, 255, 0.14);
+  color: var(--ink);
+}
+
+.settings-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  cursor: pointer;
+}
+
+.settings-check input {
+  width: auto;
+}
+
+.bg-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bg-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s, color 0.16s;
+}
+
+.bg-choice.active {
+  border-color: var(--accent);
+  background: rgba(100, 229, 255, 0.1);
+  color: var(--ink);
+}
+
+.bg-swatch {
+  width: 100%;
+  height: 44px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.settings-details {
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+
+.settings-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .settings-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .settings-tabs button {
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 0.8rem;
+  }
+  .bg-choices {
+    grid-template-columns: 1fr;
+  }
+}

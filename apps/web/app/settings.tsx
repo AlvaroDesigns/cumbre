@@ -1,6 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { ExternalLink, History, RefreshCw, ShieldCheck, UploadCloud, Watch } from 'lucide-react'
+import {
+  ExternalLink,
+  History,
+  KeyRound,
+  LogOut,
+  Palette,
+  Plug,
+  RefreshCw,
+  ShieldCheck,
+  UploadCloud,
+  User,
+  Watch,
+} from 'lucide-react'
 import { Button } from '@cumbre/ui'
 import { Log, Profile, Status, type DeviceProvider } from '@cumbre/types'
 import { useData, stamp, api, apiBase, Pending, setAuthToken } from './shared'
@@ -477,7 +489,22 @@ export function Integrations({
     </div>
   )
 }
-export function Settings({ bg, change }: { bg: string; change: (s: string) => void }) {
+export function Settings({
+  bg,
+  change,
+  status,
+  busy,
+  run,
+  initialTab = 'profile',
+}: {
+  bg: string
+  change: (s: string) => void
+  status?: Status
+  busy: boolean
+  run: (mode: string) => void
+  initialTab?: 'profile' | 'integrations'
+}) {
+  const [tab, setTab] = useState<'profile' | 'integrations'>(initialTab)
   const cache = useQueryClient()
   const { data, error } = useData<Profile>('profile')
   const [warning, warn] = useState('')
@@ -503,112 +530,193 @@ export function Settings({ bg, change }: { bg: string; change: (s: string) => vo
     },
   })
   return (
-    <div className="columns">
-      <section className="glass">
-        <h2>Perfil del atleta</h2>
-        {!data ? (
-          <Pending error={error} />
-        ) : (
-          <form
-            className="mt-5"
-            onChange={() => save.reset()}
-            onSubmit={(e) => {
-              e.preventDefault()
-              const f = new FormData(e.currentTarget)
-              save.mutate({
-                age: Number(f.get('age')),
-                weight: Number(f.get('weight')),
-                height: Number(f.get('height')),
-                ftp: Number(f.get('ftp')),
-                ftpEstimated: f.has('ftpEstimated'),
-              })
-            }}
-          >
-            {(
-              [
-                ['weight', 'Peso (kg)'],
-                ['height', 'Altura (cm)'],
-                ['age', 'Edad'],
-                ['ftp', 'FTP (W)'],
-              ] as const
-            ).map(([k, label]) => (
-              <label key={k}>
-                {label}
-                <input
-                  required
-                  type="number"
-                  step={k === 'weight' || k === 'height' ? '.1' : '1'}
-                  min="1"
-                  name={k}
-                  defaultValue={data[k]}
-                />
-              </label>
-            ))}
-            <label>
-              <input type="checkbox" defaultChecked={data.ftpEstimated} name="ftpEstimated" /> FTP
-              estimado
-            </label>
-            <Button disabled={save.isPending}>Guardar perfil</Button>
-            <p role="status">{save.isSuccess ? 'Cambios guardados' : save.error?.message}</p>
-          </form>
-        )}
-      </section>
-      <section className="glass">
-        <h2>Fondo de pantalla</h2>
-        <p className="my-4">Preferencia de este dispositivo</p>
-        <select
-          aria-label="Fondo"
-          value={bg}
-          onChange={(e) => {
-            try {
-              change(e.target.value)
-            } catch {
-              warn('No se pudo guardar el fondo')
-            }
-          }}
+    <div className="stack">
+      <div className="settings-tabs" role="tablist" aria-label="Configuración">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'integrations'}
+          onClick={() => setTab('integrations')}
         >
-          <option value="">Cumbre al amanecer</option>
-          <option value="night">Noche alpina</option>
-          <option value="plain">Azul oscuro</option>
-        </select>
-        <p>{warning}</p>
-        <hr />
-        <p>Zona horaria · Europe/Madrid</p>
-        <hr />
-        <details>
-          <summary className="cursor-pointer">Cambiar contraseña</summary>
-          <form
-            className="mt-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              password.mutate(new FormData(e.currentTarget))
-            }}
-          >
-            <label>
-              Contraseña actual
-              <input name="current" type="password" autoComplete="current-password" required />
-            </label>
-            <label>
-              Nueva contraseña
-              <input
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={256}
-                required
-              />
-            </label>
-            <small>Usa al menos 12 caracteres. Se cerrarán todas las sesiones.</small>
-            <Button disabled={password.isPending}>Actualizar contraseña</Button>
-            {password.error && <p role="alert">{password.error.message}</p>}
-          </form>
-        </details>
-        <Button className="mt-5" variant="outline" onClick={() => logout.mutate()}>
-          Cerrar sesión
-        </Button>
-        {logout.error?.message}
-      </section>
+          <Plug size={16} /> Dispositivos e integraciones
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'profile'}
+          onClick={() => setTab('profile')}
+        >
+          <User size={16} /> Perfil y cuenta
+        </button>
+      </div>
+
+      {tab === 'integrations' ? (
+        <Integrations status={status} busy={busy} run={run} />
+      ) : (
+        <div className="stack">
+          <div className="int-grid">
+            <section className="glass int-card">
+              <div className="int-head">
+                <div className="int-brand">
+                  <div className="int-icon neutral">
+                    <User size={20} />
+                  </div>
+                  <div>
+                    <h2>Perfil del atleta</h2>
+                    <small>Datos para zonas, FTP y estimaciones de rendimiento</small>
+                  </div>
+                </div>
+              </div>
+              {!data ? (
+                <Pending error={error} />
+              ) : (
+                <form
+                  className="mt-2"
+                  onChange={() => save.reset()}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const f = new FormData(e.currentTarget)
+                    save.mutate({
+                      age: Number(f.get('age')),
+                      weight: Number(f.get('weight')),
+                      height: Number(f.get('height')),
+                      ftp: Number(f.get('ftp')),
+                      ftpEstimated: f.has('ftpEstimated'),
+                    })
+                  }}
+                >
+                  <div className="pair">
+                    {(
+                      [
+                        ['weight', 'Peso (kg)'],
+                        ['height', 'Altura (cm)'],
+                        ['age', 'Edad'],
+                        ['ftp', 'FTP (W)'],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <label key={k}>
+                        {label}
+                        <input
+                          required
+                          type="number"
+                          step={k === 'weight' || k === 'height' ? '.1' : '1'}
+                          min="1"
+                          name={k}
+                          defaultValue={data[k]}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <label className="settings-check">
+                    <input type="checkbox" defaultChecked={data.ftpEstimated} name="ftpEstimated" />
+                    <span>FTP estimado automáticamente</span>
+                  </label>
+                  <div className="int-actions mt-4">
+                    <Button disabled={save.isPending}>
+                      {save.isPending ? 'Guardando…' : 'Guardar perfil'}
+                    </Button>
+                  </div>
+                  {save.isSuccess && <p role="status">Cambios guardados.</p>}
+                  {save.error && <p role="alert">{save.error.message}</p>}
+                </form>
+              )}
+            </section>
+
+            <section className="glass int-card">
+              <div className="int-head">
+                <div className="int-brand">
+                  <div className="int-icon neutral">
+                    <Palette size={20} />
+                  </div>
+                  <div>
+                    <h2>Apariencia</h2>
+                    <small>Preferencia local · Zona horaria Europe/Madrid</small>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-choices" role="radiogroup" aria-label="Fondo de pantalla">
+                {(
+                  [
+                    ['', 'Cumbre al amanecer', 'linear-gradient(135deg, #1b3054, #c57a6d)'],
+                    ['night', 'Noche alpina', 'linear-gradient(135deg, #071022, #18365b)'],
+                    ['plain', 'Azul oscuro', 'linear-gradient(135deg, #0a1426, #0f1f3a)'],
+                  ] as const
+                ).map(([val, label, swatch]) => (
+                  <button
+                    key={val || 'default'}
+                    type="button"
+                    role="radio"
+                    aria-checked={bg === val}
+                    className={'bg-choice ' + (bg === val ? 'active' : '')}
+                    onClick={() => {
+                      try {
+                        change(val)
+                      } catch {
+                        warn('No se pudo guardar el fondo')
+                      }
+                    }}
+                  >
+                    <span className="bg-swatch" style={{ background: swatch }} />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+              {warning && <p role="alert">{warning}</p>}
+            </section>
+          </div>
+
+          <section className="glass int-card">
+            <div className="int-head">
+              <div className="int-brand">
+                <div className="int-icon neutral">
+                  <KeyRound size={20} />
+                </div>
+                <div>
+                  <h2>Seguridad y sesión</h2>
+                  <small>Gestiona tu contraseña o cierra sesión en este dispositivo</small>
+                </div>
+              </div>
+              <Button variant="outline" onClick={() => logout.mutate()}>
+                <LogOut size={15} /> Cerrar sesión
+              </Button>
+            </div>
+            {logout.error && <p role="alert">{logout.error.message}</p>}
+            <details className="settings-details">
+              <summary>Cambiar contraseña</summary>
+              <form
+                className="mt-4"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  password.mutate(new FormData(e.currentTarget))
+                }}
+              >
+                <div className="pair">
+                  <label>
+                    Contraseña actual
+                    <input name="current" type="password" autoComplete="current-password" required />
+                  </label>
+                  <label>
+                    Nueva contraseña
+                    <input
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={12}
+                      maxLength={256}
+                      required
+                    />
+                  </label>
+                </div>
+                <small>Usa al menos 12 caracteres. Se cerrarán todas las sesiones abiertas.</small>
+                <div className="int-actions mt-3">
+                  <Button disabled={password.isPending}>Actualizar contraseña</Button>
+                </div>
+                {password.error && <p role="alert">{password.error.message}</p>}
+              </form>
+            </details>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

@@ -14,7 +14,6 @@ import {
   Activity,
   Settings2,
   RefreshCw,
-  Plug,
   ChevronRight,
   SlidersHorizontal,
   LockKeyhole,
@@ -43,7 +42,7 @@ import {
 import { Status, today } from '@cumbre/types'
 import { Dashboard, Activities } from './dashboard'
 import Calendar from './calendar'
-import { Integrations, Settings } from './settings'
+import { Settings } from './settings'
 import { Kpis } from './kpis'
 import { Strength } from './strength'
 import { Season } from './season'
@@ -62,7 +61,6 @@ const nav = [
   ['insights', 'Insights', Sparkles],
   ['calendar', 'Calendario', CalendarDays],
   ['activities', 'Actividades', Activity],
-  ['integrations', 'Integraciones', Plug],
   ['settings', 'Configuración', Settings2],
 ] as const
 type Session = {
@@ -505,16 +503,21 @@ function Shell({ path, session }: { path: string; session: Session }) {
             <Activities key={query} query={query} open={open} />
           ) : path === 'calendar' ? (
             <Calendar open={open} />
-          ) : path === 'integrations' ? (
-            <Integrations status={status} busy={busy} run={(s) => sync.mutate(s)} />
-          ) : (
+          ) : path === 'integrations' || path === 'settings' ? (
             <Settings
+              key={path}
               bg={bg}
               change={(s) => {
                 setBg(s)
                 localStorage.setItem('background', s)
               }}
+              status={status}
+              busy={busy}
+              run={(s) => sync.mutate(s)}
+              initialTab={path === 'integrations' ? 'integrations' : 'profile'}
             />
+          ) : (
+            <Dashboard query={query} open={open} />
           )}
         </motion.div>
       </main>
@@ -522,8 +525,14 @@ function Shell({ path, session }: { path: string; session: Session }) {
         {nav.map(([route, name, Icon]) => (
           <Link
             aria-label={name}
-            aria-current={path === route || (isActivityDetail && route === 'activities') ? 'page' : undefined}
-            className={route === 'integrations' ? 'nav-sep' : undefined}
+            aria-current={
+              path === route ||
+              (isActivityDetail && route === 'activities') ||
+              (path === 'integrations' && route === 'settings')
+                ? 'page'
+                : undefined
+            }
+            className={route === 'settings' ? 'nav-sep' : undefined}
             href={'/' + route}
             key={route}
           >
