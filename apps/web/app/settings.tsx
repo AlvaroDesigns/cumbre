@@ -19,7 +19,6 @@ export function Integrations({
   run: (mode: string) => void
 }) {
   const cache = useQueryClient()
-  const { data, error } = useData<Log[]>('integrations/garmin/logs')
   const { data: strava } = useData<StravaStatus>('integrations/strava/status')
   const [stravaConfig, setStravaConfig] = useState(false)
   const [provider, setProvider] = useState<DeviceProvider>(s?.deviceProvider ?? 'garmin')
@@ -348,29 +347,6 @@ export function Integrations({
           )}
           {importFile.error && <p role="alert">{importFile.error.message}</p>}
         </form>
-      </section>
-      <section className="glass">
-        <h2 className="mb-4">Historial de sincronización</h2>
-        {!data ? (
-          <Pending error={error} />
-        ) : !data.length ? (
-          <p>Sin sincronizaciones todavía.</p>
-        ) : (
-          data.map((log) => (
-            <div key={log.started} className="between border-t border-white/10 py-3">
-              <span>
-                {stamp(log.started)}
-                <small>
-                  {log.kind === 'auto' ? 'Automática' : log.kind === 'manual' ? 'Manual' : 'Histórico'}
-                </small>
-              </span>
-              <span>
-                {log.error ||
-                  (log.status === 'running' ? 'En curso' : log.count + ' actividades procesadas')}
-              </span>
-            </div>
-          ))
-        )}
       </section>
     </div>
   )
