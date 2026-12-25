@@ -2644,18 +2644,38 @@ dialog.wrapped-modal-backdrop:not([open]) {
 .sleep-nav-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  height: 40px;
+  gap: 2px;
+  padding: 0 4px;
   border-radius: 999px;
   background: rgba(15, 25, 42, 0.55);
   border: 1px solid var(--edge);
   backdrop-filter: blur(14px);
 }
 
-.sleep-nav-group .select {
-  border: none;
-  background: transparent;
-  box-shadow: none;
+.sleep-nav-group button {
+  height: 32px;
+  width: 32px;
+  min-width: 32px;
+  border-radius: 999px;
+}
+
+.sleep-nav-group label {
+  margin: 0;
+}
+
+.sleep-nav-group select,
+.sleep-nav-group .select,
+.sleep-nav-group > div {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  height: 32px;
+  min-height: 32px;
+}
+
+.sleep-add-btn {
+  height: 40px;
 }
 
 @media (max-width: 640px) {
