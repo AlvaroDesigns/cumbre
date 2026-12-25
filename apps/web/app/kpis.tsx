@@ -91,10 +91,24 @@ function recoveryLabel(hours:number){
  if(hours<=48)return ['En recuperación','#ffda79'] as const
  return ['Descanso recomendado',pink] as const
 }
+function KpisSkeleton(){
+ const stat=<section className="glass stat"><div className="skel skel-sm"/><div className="skel skel-lg mt-2"/><div className="skel skel-sm mt-2"/></section>
+ const chart=<section className="glass"><div className="skel skel-sm" style={{width:'42%'}}/><div className="skel skel-bar mt-4" style={{height:210,borderRadius:14}}/><div className="skel skel-sm mt-3" style={{width:'70%'}}/></section>
+ return <div className="stack kpis" aria-busy="true" aria-label="Cargando KPIs">
+  <div className="stats">{stat}{stat}{stat}{stat}</div>
+  <div className="stats">{stat}{stat}{stat}{stat}</div>
+  <div className="columns">
+   <section className="glass"><div className="skel skel-sm" style={{width:'45%'}}/><div className="skel skel-lg mt-3" style={{width:'30%'}}/><div className="skel skel-bar mt-3" style={{height:10,borderRadius:99}}/><div className="skel skel-sm mt-3" style={{width:'78%'}}/></section>
+   <section className="glass"><div className="skel skel-sm" style={{width:'48%'}}/><div className="skel skel-lg mt-3" style={{width:'58%'}}/><div className="skel skel-sm mt-3" style={{width:'72%'}}/></section>
+  </div>
+  <div className="columns">{chart}{chart}</div>
+  <div className="columns">{chart}{chart}</div>
+ </div>
+}
 export function Kpis(){
  const {data,error}=usePerformance()
  const [days,set]=useState('90')
- if(!data)return <Pending error={error}/>
+ if(!data)return error?<Pending error={error}/>:<KpisSkeleton/>
  const from=days==='all'?'1900-01-01':shift(today(),1-Number(days))
  const points=new Map<string,{day:string}&Record<string,string|number>>()
  for(const o of data.oxygen)if(o.day>=from)points.set(o.day,{...points.get(o.day),day:o.day,[o.metric]:o.value})
