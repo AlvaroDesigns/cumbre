@@ -41,7 +41,7 @@ export function duration(seconds: number) {
   const min = Math.round(seconds / 60)
   return Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min'
 }
-const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+export const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 const tokenKey = 'cumbre_token'
 export function setAuthToken(token: string | null) {
   try {

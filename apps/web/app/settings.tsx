@@ -1,9 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { ExternalLink, History, RefreshCw, ShieldCheck, UploadCloud, Watch } from 'lucide-react'
 import { Button } from '@cumbre/ui'
 import { Log, Profile, Status, type DeviceProvider } from '@cumbre/types'
-import { useData, stamp, api, Pending, setAuthToken } from './shared'
+import { useData, stamp, api, apiBase, Pending, setAuthToken } from './shared'
 
 function GarminMark() {
   return (
@@ -46,7 +46,18 @@ export function Integrations({
   run: (mode: string) => void
 }) {
   const cache = useQueryClient()
-  const { data: strava } = useData<StravaStatus>('integrations/strava/status')
+  const { data: strava } = useQuery<StravaStatus>({
+    queryKey: ['integrations/strava/status'],
+    queryFn: () => api<StravaStatus>('integrations/strava/status'),
+    refetchInterval: (q) => (q.state.data?.latest?.status === 'running' ? 1300 : 15000),
+  })
+  useEffect(() => {
+    if (strava?.latest?.finished && strava.latest.status === 'success') {
+      void cache.invalidateQueries({
+        predicate: (q) => !['status', 'auth/session', 'integrations/strava/status'].includes(String(q.queryKey[0])),
+      })
+    }
+  }, [strava?.latest?.finished, strava?.latest?.status, cache])
   const [stravaConfig, setStravaConfig] = useState(false)
   const [provider, setProvider] = useState<DeviceProvider>(s?.deviceProvider ?? 'garmin')
   const [model, setModel] = useState(s?.deviceModel ?? '')
@@ -211,6 +222,9 @@ export function Integrations({
               </div>
 
               {strava?.latest?.error && <p role="alert">{strava.latest.error}</p>}
+              {!strava?.latest?.error && strava?.latest?.status === 'success' && (
+                <small>Última sincronización: {strava.latest.count} actividad(es) procesadas.</small>
+              )}
 
               <div className="int-actions">
                 <Button disabled={stravaBusy || !strava?.configured} onClick={() => runStrava.mutate('sync')}>
@@ -235,7 +249,8 @@ export function Integrations({
                 const refreshToken = String(f.get('refreshToken') || '').trim()
                 if (clientId && clientSecret && !accessToken && !refreshToken) {
                   void api('integrations/strava', 'PATCH', { clientId, clientSecret }).then(() => {
-                    const redirect = encodeURIComponent(location.origin + '/api/integrations/strava/callback')
+                    const base = apiBase.startsWith('http') ? apiBase : location.origin + apiBase
+                    const redirect = encodeURIComponent(base + '/integrations/strava/callback')
                     location.assign(
                       `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(clientId)}&response_type=code&redirect_uri=${redirect}&approval_prompt=force&scope=read,activity:read_all`,
                     )
