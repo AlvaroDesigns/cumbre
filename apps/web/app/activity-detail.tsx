@@ -210,6 +210,54 @@ function SeriesChart({
   )
 }
 
+function teColor(val: number) {
+  if (val < 2) return '#7a8087'
+  if (val < 3) return '#2185ff'
+  if (val < 4) return '#12a647'
+  if (val < 5) return '#f97316'
+  return '#ef4444'
+}
+
+function teZoneLabel(val: number) {
+  if (val < 1) return 'Sin beneficio'
+  if (val < 2) return 'Ligero'
+  if (val < 3) return 'Mantenimiento'
+  if (val < 4) return 'Mejora'
+  if (val < 5) return 'Mejora importante'
+  return 'Sobreesfuerzo'
+}
+
+function TrainingEffectBar({ label, value }: { label: string; value: number }) {
+  const clamped = Math.max(0, Math.min(5, value))
+  const pct = (clamped / 5.18) * 100
+  const color = teColor(clamped)
+  return (
+    <div className="te-row">
+      <div className="between">
+        <strong>{label}</strong>
+        <small>{teZoneLabel(clamped)}</small>
+      </div>
+      <div className="te-bar-wrap">
+        <div className="te-segments">
+          <span style={{ background: '#7a8087', flex: 1 }} />
+          <span style={{ background: '#7a8087', flex: 1 }} />
+          <span style={{ background: '#2185ff', flex: 1 }} />
+          <span style={{ background: '#12a647', flex: 1 }} />
+          <span style={{ background: '#f97316', flex: 1 }} />
+          <span style={{ background: '#ef4444', flex: 0.18 }} />
+        </div>
+        <div
+          className="te-dot"
+          style={{ left: `${pct}%`, background: color }}
+        />
+        <span className="te-value" style={{ left: `${pct}%` }}>
+          {clamped.toFixed(1)}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 export function ActivityDetail({ id }: { id: string }) {
   const cache = useQueryClient()
   const { data, error } = useData<FullActivity>('activities/' + id + '/full')
@@ -570,6 +618,23 @@ export function ActivityDetail({ id }: { id: string }) {
           </section>
         )}
       </div>
+
+      {(ins?.aerobic != null || ins?.anaerobic != null) && (
+        <section className="glass">
+          <div className="between flex-wrap gap-2">
+            <h2>
+              <Zap /> Training Effect
+            </h2>
+            {s?.trainingEffectLabel && (
+              <span className="badge">{formatTeLabel(s.trainingEffectLabel)}</span>
+            )}
+          </div>
+          <div className="te-list">
+            {ins?.aerobic != null && <TrainingEffectBar label="Aeróbico" value={ins.aerobic} />}
+            {ins?.anaerobic != null && <TrainingEffectBar label="Anaeróbico" value={ins.anaerobic} />}
+          </div>
+        </section>
+      )}
 
       <section className="glass">
         <h2>
