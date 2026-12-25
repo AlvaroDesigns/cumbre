@@ -2697,7 +2697,9 @@ dialog.wrapped-modal-backdrop:not([open]) {
 /* Unified Settings & Integrations tabs */
 .settings-tabs {
   display: inline-flex;
-  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  justify-self: start;
   gap: 4px;
   padding: 4px;
   border-radius: 16px;
@@ -2800,4 +2802,83 @@ dialog.wrapped-modal-backdrop:not([open]) {
   .bg-choices {
     grid-template-columns: 1fr;
   }
+}
+
+/* Avatar dropdown menu */
+.avatar-menu {
+  position: relative;
+}
+
+.avatar-menu > button.avatar {
+  border: none;
+  cursor: pointer;
+}
+
+.avatar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.avatar-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 50;
+  min-width: 220px;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(16, 26, 44, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.avatar-dropdown-head {
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.avatar-dropdown-head strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.avatar-dropdown-head small {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ink-dim);
+}
+
+.avatar-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+
+.avatar-dropdown button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.avatar-dropdown button.danger {
+  color: #ff9aac;
+}
+
+.avatar-dropdown button.danger:hover {
+  background: rgba(255, 154, 172, 0.12);
 }

@@ -3,8 +3,6 @@ import { useEffect, useState } from 'react'
 import {
   ExternalLink,
   History,
-  KeyRound,
-  LogOut,
   Palette,
   Plug,
   RefreshCw,
@@ -15,7 +13,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@cumbre/ui'
 import { Log, Profile, Status, type DeviceProvider } from '@cumbre/types'
-import { useData, stamp, api, apiBase, Pending, setAuthToken } from './shared'
+import { useData, stamp, api, apiBase, Pending } from './shared'
 
 function GarminMark() {
   return (
@@ -512,23 +510,6 @@ export function Settings({
     mutationFn: (v: Profile) => api('profile', 'PATCH', v),
     onSuccess: () => cache.invalidateQueries({ queryKey: ['profile'] }),
   })
-  const password = useMutation({
-    mutationFn: (form: FormData) =>
-      api('auth/password', 'POST', { current: form.get('current'), password: form.get('password') }),
-    gcTime: 0,
-    onSuccess: () => {
-      setAuthToken(null)
-      location.replace('/')
-    },
-  })
-  const logout = useMutation({
-    mutationFn: () => api('auth/logout', 'POST'),
-    onSuccess: () => {
-      setAuthToken(null)
-      sessionStorage.removeItem('filters')
-      location.replace('/')
-    },
-  })
   return (
     <div className="stack">
       <div className="settings-tabs" role="tablist" aria-label="Configuración">
@@ -664,57 +645,6 @@ export function Settings({
               {warning && <p role="alert">{warning}</p>}
             </section>
           </div>
-
-          <section className="glass int-card">
-            <div className="int-head">
-              <div className="int-brand">
-                <div className="int-icon neutral">
-                  <KeyRound size={20} />
-                </div>
-                <div>
-                  <h2>Seguridad y sesión</h2>
-                  <small>Gestiona tu contraseña o cierra sesión en este dispositivo</small>
-                </div>
-              </div>
-              <Button variant="outline" onClick={() => logout.mutate()}>
-                <LogOut size={15} /> Cerrar sesión
-              </Button>
-            </div>
-            {logout.error && <p role="alert">{logout.error.message}</p>}
-            <details className="settings-details">
-              <summary>Cambiar contraseña</summary>
-              <form
-                className="mt-4"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  password.mutate(new FormData(e.currentTarget))
-                }}
-              >
-                <div className="pair">
-                  <label>
-                    Contraseña actual
-                    <input name="current" type="password" autoComplete="current-password" required />
-                  </label>
-                  <label>
-                    Nueva contraseña
-                    <input
-                      name="password"
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={12}
-                      maxLength={256}
-                      required
-                    />
-                  </label>
-                </div>
-                <small>Usa al menos 12 caracteres. Se cerrarán todas las sesiones abiertas.</small>
-                <div className="int-actions mt-3">
-                  <Button disabled={password.isPending}>Actualizar contraseña</Button>
-                </div>
-                {password.error && <p role="alert">{password.error.message}</p>}
-              </form>
-            </details>
-          </section>
         </div>
       )}
     </div>

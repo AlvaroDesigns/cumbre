@@ -24,11 +24,14 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  LogOut,
+  KeyRound,
 } from 'lucide-react'
 import { Button } from '@cumbre/ui'
 import {
   api,
   getAuthToken,
+  Modal,
   Pending,
   periodRange,
   periods,
@@ -347,6 +350,25 @@ function Shell({ path, session }: { path: string; session: Session }) {
   const open = (activityId: string) => setLocation('/activities/' + activityId)
   const isActivityDetail = path.startsWith('activities/') && path.split('/').length === 2
   const [wrappedOpen, setWrappedOpen] = useState(false)
+  const [avatarOpen, setAvatarOpen] = useState(false)
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const logout = useMutation({
+    mutationFn: () => api('auth/logout', 'POST'),
+    onSuccess: () => {
+      setAuthToken(null)
+      sessionStorage.removeItem('filters')
+      location.replace('/')
+    },
+  })
+  const changePassword = useMutation({
+    mutationFn: (form: FormData) =>
+      api('auth/password', 'POST', { current: form.get('current'), password: form.get('password') }),
+    gcTime: 0,
+    onSuccess: () => {
+      setAuthToken(null)
+      location.replace('/')
+    },
+  })
   const month = today().slice(5, 7)
   const isWrappedSeason = month === '12' || month === '01'
   const wrappedYear = month === '01' ? Number(today().slice(0, 4)) - 1 : Number(today().slice(0, 4))
@@ -422,9 +444,57 @@ function Shell({ path, session }: { path: string; session: Session }) {
             >
               <RefreshCw size={17} className={busy ? 'animate-spin' : ''} />
             </Button>
-            <Link className="avatar" aria-label="Mi perfil" href="/settings">
-              {session.name?.[0] || 'C'}
-            </Link>
+            <div className="avatar-menu">
+              <button
+                type="button"
+                className="avatar"
+                aria-label="Menú de cuenta"
+                aria-expanded={avatarOpen}
+                onClick={() => setAvatarOpen((v) => !v)}
+              >
+                {session.name?.[0] || 'C'}
+              </button>
+              {avatarOpen && (
+                <>
+                  <div className="avatar-backdrop" onClick={() => setAvatarOpen(false)} />
+                  <div className="avatar-dropdown" role="menu">
+                    <div className="avatar-dropdown-head">
+                      <strong>{session.name || 'Atleta'}</strong>
+                      <small>{session.demo ? 'Modo demo' : 'Cuenta personal'}</small>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAvatarOpen(false)
+                        setLocation('/settings')
+                      }}
+                    >
+                      <Settings2 size={15} /> Configuración
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAvatarOpen(false)
+                        setPwdOpen(true)
+                      }}
+                    >
+                      <KeyRound size={15} /> Cambiar contraseña
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="danger"
+                      disabled={logout.isPending}
+                      onClick={() => logout.mutate()}
+                    >
+                      <LogOut size={15} /> {logout.isPending ? 'Cerrando…' : 'Cerrar sesión'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </header>
         {(error || sync.error) && <Pending error={error || sync.error} />}
@@ -542,6 +612,35 @@ function Shell({ path, session }: { path: string; session: Session }) {
         ))}
       </nav>
       <AiChat />
+      {pwdOpen && (
+        <Modal title="Cambiar contraseña" close={() => setPwdOpen(false)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              changePassword.mutate(new FormData(e.currentTarget))
+            }}
+          >
+            <label>
+              Contraseña actual
+              <input name="current" type="password" autoComplete="current-password" required />
+            </label>
+            <label>
+              Nueva contraseña
+              <input
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={256}
+                required
+              />
+            </label>
+            <small>Usa al menos 12 caracteres. Se cerrarán todas las sesiones abiertas.</small>
+            <Button disabled={changePassword.isPending}>Actualizar contraseña</Button>
+            {changePassword.error && <p role="alert">{changePassword.error.message}</p>}
+          </form>
+        </Modal>
+      )}
       {isWrappedSeason && (
         <WrappedModal
           open={wrappedOpen}
