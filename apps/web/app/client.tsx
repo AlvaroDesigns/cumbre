@@ -547,20 +547,21 @@ function Access() {
   const { data, error } = useData<Session>('auth/session')
   if (!data) {
     return (
-      <>
-        <div className="wall" />
-        <main className="wrap">
-          <header className="between">
-            <Brand />
-            <div className="skel skel-pill" />
-          </header>
-          <div className="hero">
-            <div className="skel skel-sm mb-2" />
-            <div className="skel skel-hero" />
-          </div>
-          <Pending error={error} />
-        </main>
-      </>
+      <main className="gate">
+        <section className="glass" aria-busy={!error}>
+          <Brand />
+          {error ? (
+            <Pending error={error} />
+          ) : (
+            <div className="stack mt-6">
+              <div className="skel skel-lg" style={{ width: '55%' }} />
+              <div className="skel skel-bar" style={{ height: 42, borderRadius: 12 }} />
+              <div className="skel skel-bar" style={{ height: 42, borderRadius: 12 }} />
+              <div className="skel skel-bar" style={{ height: 44, borderRadius: 999, marginTop: 6 }} />
+            </div>
+          )}
+        </section>
+      </main>
     )
   }
   return data.authenticated ? (
