@@ -93,9 +93,6 @@ async function matches(password: unknown, stored: string | null) {
   )
 }
 
-const localSetup = ['localhost', '127.0.0.1', '[::1]'].includes(
-  new URL(env.WEB_URL).hostname,
-)
 const credentialsBody = {
   schema: {
     type: 'object',
@@ -114,7 +111,7 @@ export class Auth {
     const setup = !authenticated && !(await this.credentials()).passwordHash
     return {
       ready,
-      localSetup,
+      localSetup: ready,
       setup,
       authenticated,
       ...(authenticated && { name: session.name || env.ATHLETE_NAME, demo }),
@@ -138,11 +135,10 @@ export class Auth {
   ) {
     if (
       !ready ||
-      !localSetup ||
       req.headers.origin !== new URL(env.WEB_URL).origin ||
       !req.is('application/json')
     )
-      throw new ForbiddenException('Crea la cuenta en el servidor local')
+      throw new ForbiddenException('Origen no autorizado para crear la cuenta')
     const username = normalizeName(input)
     if (!/^[\p{L}\p{N}._@+-]{2,100}$/u.test(username))
       throw new BadRequestException('Elige un usuario de 2 a 100 caracteres sin espacios')
@@ -197,11 +193,10 @@ export class Auth {
   ) {
     if (
       !ready ||
-      !localSetup ||
       req.headers.origin !== new URL(env.WEB_URL).origin ||
       !req.is('application/json')
     )
-      throw new ForbiddenException('Crea la cuenta en el servidor local')
+      throw new ForbiddenException('Origen no autorizado para crear la cuenta')
     const displayName = typeof nameInput === 'string' ? nameInput.trim() : ''
     if (displayName.length < 2 || displayName.length > 80)
       throw new BadRequestException('Introduce tu nombre (2 a 80 caracteres)')
