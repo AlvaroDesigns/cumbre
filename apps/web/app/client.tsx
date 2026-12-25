@@ -53,7 +53,7 @@ import { Sleep } from './sleep'
 import { InsightsPage } from './insights-page'
 import { WrapperLogo } from './wrapper-logo'
 import { WrappedModal } from './wrapped'
-import { ActivityDetail } from './activity-detail'
+import { ActivityDetail, ActivityDetailSkeleton } from './activity-detail'
 import { AiChat } from './ai-chat'
 const nav = [
   ['', 'Resumen', LayoutDashboard],
@@ -674,6 +674,8 @@ function Access() {
               <Pending error={error} />
             ) : path === 'kpis' ? (
               <KpisSkeleton />
+            ) : path.startsWith('activities/') && path.split('/').length === 2 ? (
+              <ActivityDetailSkeleton />
             ) : (
               <Pending />
             )}

@@ -258,6 +258,40 @@ function TrainingEffectBar({ label, value }: { label: string; value: number }) {
   )
 }
 
+export function ActivityDetailSkeleton() {
+  const stat = (
+    <section className="glass stat">
+      <div className="skel skel-sm" />
+      <div className="skel skel-lg mt-2" />
+      <div className="skel skel-sm mt-2" />
+    </section>
+  )
+  const chart = (
+    <section className="glass">
+      <div className="skel skel-sm" style={{ width: '48%' }} />
+      <div className="skel skel-bar mt-4" style={{ height: 220, borderRadius: 14 }} />
+    </section>
+  )
+  return (
+    <div className="stack" aria-busy="true" aria-label="Cargando actividad">
+      <div className="between flex-wrap gap-3">
+        <div className="stack" style={{ gap: 8, width: '60%', minWidth: 200 }}>
+          <div className="skel skel-sm" style={{ width: 140 }} />
+          <div className="skel skel-hero" style={{ height: 34, width: '75%' }} />
+        </div>
+        <div className="skel skel-pill" style={{ width: 140, height: 38 }} />
+      </div>
+      <div className="stats">{stat}{stat}{stat}{stat}</div>
+      <div className="columns">{chart}{chart}</div>
+      <div className="columns">{chart}{chart}</div>
+      <section className="glass">
+        <div className="skel skel-sm" style={{ width: '38%' }} />
+        <div className="skel skel-bar mt-4" style={{ height: 140, borderRadius: 14 }} />
+      </section>
+    </div>
+  )
+}
+
 export function ActivityDetail({ id }: { id: string }) {
   const cache = useQueryClient()
   const { data, error } = useData<FullActivity>('activities/' + id + '/full')
@@ -271,7 +305,7 @@ export function ActivityDetail({ id }: { id: string }) {
       void cache.invalidateQueries({ queryKey: ['activities/' + id + '/full'] })
     },
   })
-  if (!data) return <Pending error={error} />
+  if (!data) return error ? <Pending error={error} /> : <ActivityDetailSkeleton />
 
   const { activity: a, laps, summary: s, series, zoneConfig, ftp, aiAnalysis } = data
   const savedAi = analyze.data ?? aiAnalysis ?? null
