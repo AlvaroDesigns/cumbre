@@ -440,6 +440,11 @@ nav {
   bottom: max(18px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   padding: 8px;
   gap: 6px;
   border-radius: 26px;
@@ -448,6 +453,34 @@ nav {
   box-shadow:
     0 12px 48px #02061766,
     inset 0 1px #ffffff15;
+}
+nav::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 640px) {
+  nav {
+    padding: 5px;
+    gap: 2px;
+    border-radius: 20px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  nav a {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  nav a svg {
+    width: 19px;
+    height: 19px;
+  }
+  nav a.nav-sep {
+    margin-left: 8px;
+  }
+  nav a.nav-sep:before {
+    left: -5px;
+    height: 20px;
+  }
 }
 nav a {
   height: 47px;
