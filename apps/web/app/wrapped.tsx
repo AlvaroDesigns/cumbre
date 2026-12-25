@@ -194,7 +194,7 @@ export function WrappedModal(props: Props) {
 }
 function Viewer({ defaultYear, onClose, userName }: Props) {
   const currentYear = Number(today().slice(0, 4))
-  const [year, setYear] = useState(String(defaultYear ?? currentYear))
+  const year = String(defaultYear ?? currentYear)
   const [format, setFormat] = useState('story')
   const [index, setIndex] = useState(0)
   const [theme, setTheme] = useState<Style>('strava')
@@ -416,11 +416,6 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
           </div>
           <div className="wrapped-toolbar">
             <div className="wrapped-controls">
-              <Select label="Año" value={year} set={setYear}>
-                {[currentYear, currentYear - 1].map((y) => (
-                  <option key={y}>{y}</option>
-                ))}
-              </Select>
               <Select label="Formato" value={format} set={setFormat}>
                 <option value="story">9:16</option>
                 <option value="post">4:5</option>
