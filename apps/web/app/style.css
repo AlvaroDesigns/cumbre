@@ -2023,14 +2023,16 @@ dialog.wrapped-modal-backdrop:not([open]) {
 }
 
 .sleep-score-top {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 16px;
+  gap: 24px;
+  padding: 6px 0;
 }
 
 .sleep-score-hero {
   text-align: center;
+  min-width: 110px;
 }
 
 .sleep-score-hero strong {
@@ -2050,8 +2052,8 @@ dialog.wrapped-modal-backdrop:not([open]) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  border-top: 1px solid var(--edge);
-  padding-top: 14px;
+  border-left: 1px solid var(--edge);
+  padding-left: 24px;
 }
 
 .sleep-score-meta strong {
@@ -2204,26 +2206,27 @@ dialog.wrapped-modal-backdrop:not([open]) {
   display: inline-block;
 }
 
-.sleep-metrics-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 4px;
+.sleep-metrics-section {
+  margin-top: 6px;
 }
 
-.sleep-metrics-list h3 {
-  font-size: 1.05rem;
+.sleep-metrics-section h3 {
+  font-size: 1.02rem;
   font-weight: 700;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.sleep-metrics-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
 }
 
 .sleep-metric-row {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--edge);
-}
-
-.sleep-metric-row:last-child {
-  border-bottom: none;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--edge);
 }
 
 .sleep-metric-row strong {
@@ -2234,8 +2237,9 @@ dialog.wrapped-modal-backdrop:not([open]) {
 
 .sleep-metric-row small {
   display: block;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--ink-dim);
+  margin-top: 2px;
 }
 
 .sleep-coach-hero {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Activity, BedDouble, ChevronDown, ChevronLeft, ChevronRight, HeartPulse, Moon, Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { Activity, BedDouble, ChevronDown, ChevronLeft, ChevronRight, HeartPulse, Moon, Plus, Sparkles } from 'lucide-react'
 import {
   Area,
   AreaChart,
@@ -74,6 +74,45 @@ const sleepLabels: Record<string, string> = {
   RECOVERY: 'Recuperación',
   BALANCED: 'Equilibrado',
   UNBALANCED: 'Desequilibrado',
+  POSITIVE_CONTINUOUS: 'Sueño continuo y positivo',
+  POSITIVE_LONG_AND_DEEP: 'Sueño largo y profundo',
+  POSITIVE_DEEP: 'Sueño profundo y reparador',
+  POSITIVE_REM: 'Buena fase REM',
+  POSITIVE_SHORT_AND_CONTINUOUS: 'Más corto de lo ideal, continuo',
+  POSITIVE_NO_INTERRUPTION: 'Continuo, sin interrupciones',
+  NEGATIVE_RESTLESS: 'Sueño inquieto',
+  NEGATIVE_SHORT: 'Duración insuficiente',
+  NEGATIVE_LONG: 'Demasiado largo',
+  NEGATIVE_FRAGMENTED: 'Sueño fragmentado',
+  NEGATIVE_HIGH_STRESS: 'Estrés elevado durante la noche',
+}
+
+function translateInsight(key?: string | null) {
+  if (!key) return null
+  if (sleepLabels[key]) return sleepLabels[key]
+  const u = key.toUpperCase()
+  if (u.includes('HARD_EXERCISE') && u.includes('FAIR_SLEEP')) {
+    return 'Pese a la intensidad del entrenamiento de ayer, tu descanso fue aceptable. Intenta relajarte antes de dormir para recuperar mejor.'
+  }
+  if (u.includes('HARD_EXERCISE') && u.includes('GOOD_SLEEP')) {
+    return 'Gran recuperación pese al esfuerzo intenso del entrenamiento de ayer.'
+  }
+  if (u.includes('HARD_EXERCISE') && u.includes('POOR_SLEEP')) {
+    return 'La carga intensa de ayer afectó a la calidad del sueño. Prioriza el descanso hoy.'
+  }
+  if (u.includes('STRENUOUS') && u.includes('DAY')) {
+    return 'Día muy exigente físicamente; conviene alargar el descanso y facilitar la relajación nocturna.'
+  }
+  if (u.includes('HIGH_STRESS')) {
+    return 'El nivel de estrés nocturno fue elevado. Prueba una rutina tranquila antes de acostarte.'
+  }
+  if (u.includes('SHORT_SLEEP')) {
+    return 'Has dormido menos de lo necesario; una noche más larga ayudará a tu recuperación.'
+  }
+  if (u.includes('POSITIVE_CONTINUOUS')) {
+    return 'Has dormido de forma continua, con pocas interrupciones.'
+  }
+  return key.replaceAll('_', ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
 }
 
 const factorNames: Record<string, string> = {
@@ -202,12 +241,6 @@ export function Sleep() {
   const [tab, setTab] = useState<'score' | 'coach'>('score')
   const [factorsOpen, setFactorsOpen] = useState(false)
   const cache = useQueryClient()
-  const resync = useMutation({
-    mutationFn: () => api('sleep/sync', 'POST'),
-    onSuccess: async () => {
-      await cache.invalidateQueries({ queryKey: ['sleep/summary'] })
-    },
-  })
   const save = useMutation({
     mutationFn: (f: FormData) => {
       const deep = f.get('deep') ? Number(f.get('deep')) : undefined
@@ -461,10 +494,6 @@ export function Sleep() {
               <h2>
                 <BedDouble /> Detalle de sueño · {date(latestWithPhases.day, { weekday: 'long', day: 'numeric', month: 'short' })}
               </h2>
-              <Button variant="outline" disabled={resync.isPending} onClick={() => resync.mutate()}>
-                <RefreshCw size={14} className={resync.isPending ? 'animate-spin' : ''} />
-                {resync.isPending ? 'Actualizando…' : 'Actualizar Garmin'}
-              </Button>
             </div>
 
             <div className="sleep-tabs mt-4">
@@ -497,8 +526,8 @@ export function Sleep() {
 
                 {(ch?.scoreFeedback || ch?.scoreInsight) && (
                   <div className="sleep-insight-box">
-                    {ch.scoreFeedback && <strong>{labelKey(ch.scoreFeedback)}</strong>}
-                    {ch.scoreInsight && <p>{labelKey(ch.scoreInsight)}</p>}
+                    {ch.scoreFeedback && <strong>{translateInsight(ch.scoreFeedback)}</strong>}
+                    {ch.scoreInsight && <p>{translateInsight(ch.scoreInsight)}</p>}
                   </div>
                 )}
 
@@ -548,14 +577,16 @@ export function Sleep() {
                 </div>
 
                 {metricRows.length > 0 && (
-                  <div className="sleep-metrics-list">
+                  <div className="sleep-metrics-section">
                     <h3>Métricas de sueño</h3>
-                    {metricRows.map(([label, val]) => (
-                      <div key={label} className="sleep-metric-row">
-                        <strong>{val}</strong>
-                        <small>{label}</small>
-                      </div>
-                    ))}
+                    <div className="sleep-metrics-list">
+                      {metricRows.map(([label, val]) => (
+                        <div key={label} className="sleep-metric-row">
+                          <strong>{val}</strong>
+                          <small>{label}</small>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
