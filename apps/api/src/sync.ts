@@ -218,12 +218,12 @@ export class Sync {
       }
       return items
     })
-    if (metricRows.length) {
-      await this.db.performanceMetric.deleteMany({
-        where: { userId: uid, source: provider, OR: metricRows.map(({ day, metric }) => ({ day, metric })) },
-      })
-      await this.db.performanceMetric.createMany({ data: metricRows })
-    }
+                if (metricRows.length) {
+                  await this.db.performanceMetric.deleteMany({
+                    where: { userId: uid, source: provider, OR: metricRows.map(({ day, metric }) => ({ day, metric })) },
+                  })
+                  await this.db.performanceMetric.createMany({ data: metricRows })
+                }
     if (healthRows.length) {
       await this.db.dailyHealth.deleteMany({
         where: { userId: uid, day: { in: healthRows.map((x) => x.day) } },
@@ -423,12 +423,12 @@ export class Sync {
       }
       return items
     })
-    if (metricRows.length) {
-      await this.db.performanceMetric.deleteMany({
-        where: { userId: uid, source: provider, OR: metricRows.map(({ day, metric }) => ({ day, metric })) },
-      })
-      await this.db.performanceMetric.createMany({ data: metricRows })
-    }
+                if (metricRows.length) {
+                  await tx.performanceMetric.deleteMany({
+                    where: { userId: uid, source: provider, OR: metricRows.map(({ day, metric }) => ({ day, metric })) },
+                  })
+                  await tx.performanceMetric.createMany({ data: metricRows })
+                }
                 if (healthRows.length) {
                   await tx.dailyHealth.deleteMany({
                     where: { userId: uid, day: { in: healthRows.map((x) => x.day) } },

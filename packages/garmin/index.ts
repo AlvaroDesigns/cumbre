@@ -455,18 +455,23 @@ export class Garmin {
       const hrv = (parsed?.success ? parsed.data.hrvSummary?.lastNightAvg : null) ?? prev?.hrv ?? null
       let recoveryHours: number | null = null
       let readinessScore: number | null = null
-      if (d === to) {
+      if (d === to || d === shift(to, -1)) {
         const readyRes = await this.send('/metrics-service/metrics/trainingreadiness/' + d).catch(() => null)
         if (readyRes?.ok) {
           const raw = (await readyRes.json().catch(() => null)) as unknown
-          const list = Array.isArray(raw) ? raw : raw ? [raw] : []
-          const lastReady = [...list]
-            .reverse()
-            .find((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
-          if (lastReady) {
-            const rt = Number(lastReady.recoveryTime)
+          const list = (Array.isArray(raw) ? raw : raw ? [raw] : []).filter(
+            (r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'),
+          )
+          const sorted = [...list].sort((a, b) => {
+            const ta = String(a.timestampLocal ?? a.timestamp ?? '')
+            const tb = String(b.timestampLocal ?? b.timestamp ?? '')
+            return tb.localeCompare(ta)
+          })
+          const latestReady = sorted.find((r) => r.recoveryTime != null || r.recoveryTimeMinutes != null) ?? sorted[0]
+          if (latestReady) {
+            const rt = Number(latestReady.recoveryTime ?? latestReady.recoveryTimeMinutes)
             if (Number.isFinite(rt) && rt >= 0) recoveryHours = Math.round(rt / 60)
-            const sc = Number(lastReady.score)
+            const sc = Number(latestReady.score)
             if (Number.isFinite(sc) && sc >= 0) readinessScore = Math.round(sc)
           }
         }
