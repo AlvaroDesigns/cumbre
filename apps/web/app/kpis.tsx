@@ -71,17 +71,30 @@ function trainingStatus(balance:number|null,acwr:number|null){
  if(balance>15||(acwr!=null&&acwr<0.7))return ['Recuperación / Descanso',cyan,'Carga reciente baja · listo para sesiones exigentes'] as const
  return ['Mantenimiento',cyan,'Equilibrio estable entre fitness y fatiga'] as const
 }
-function estimateRecoveryHours(atl:number|null,balance:number|null,acwr:number|null,bodyBattery:number|null,sleepScore:number|null){
- if(atl==null||balance==null)return null
- let hours=Math.max(0,-balance)*1.35+Math.max(0,(acwr??1)-0.85)*26
- if(hours===0&&atl>10)hours=Math.min(10,atl*0.18)
+function estimateRecoveryHours(
+ fitness:{day:string;ctl:number;atl:number;tss:number;balance:number}[],
+ acwr:number|null,
+ bodyBattery:number|null,
+ sleepScore:number|null
+){
+ const last=fitness.at(-1)
+ if(!last)return null
+ const prev=fitness.at(-2)
+ const prev2=fitness.at(-3)
+ const now=today()
+ const daysAgo=(d:string)=>Math.max(0,Math.round((Date.parse(now)-Date.parse(d))/86400000))
+ const recentTssLoad=
+  (last.tss>0?last.tss*Math.max(0,1-daysAgo(last.day)*0.45):0)+
+  (prev&&prev.tss>0?prev.tss*Math.max(0,0.55-daysAgo(prev.day)*0.25):0)+
+  (prev2&&prev2.tss>0?prev2.tss*Math.max(0,0.35-daysAgo(prev2.day)*0.15):0)
+ let hours=recentTssLoad*0.36+Math.max(0,-last.balance)*0.85+Math.max(0,(acwr??1)-1)*18
  if(bodyBattery!=null){
-  if(bodyBattery>=75)hours-=6
-  else if(bodyBattery<40)hours+=8
+  if(bodyBattery>=75)hours-=5
+  else if(bodyBattery<50)hours+=4
  }
  if(sleepScore!=null){
-  if(sleepScore>=80)hours-=4
-  else if(sleepScore<65)hours+=6
+  if(sleepScore>=80)hours-=2
+  else if(sleepScore<65)hours+=5
  }
  return Math.round(Math.max(0,Math.min(96,hours)))
 }
@@ -130,7 +143,7 @@ export function Kpis(){
  const hasHealth=h&&(h.restHR!=null||h.hrv!=null||h.sleepScore!=null||h.bodyBattery!=null)
  const tStatus=trainingStatus(last?.balance??null,acwr)
  const realRecHours=h?.recoveryHours!=null?Math.round(h.recoveryHours):null
- const recHours=realRecHours??estimateRecoveryHours(last?.atl??null,last?.balance??null,acwr,h?.bodyBattery??null,h?.sleepScore??null)
+ const recHours=realRecHours??estimateRecoveryHours(data.fitness,acwr,h?.bodyBattery??null,h?.sleepScore??null)
  const recInfo=recHours!=null?recoveryLabel(recHours):null
  return <div className="stack kpis">
  <div className="stats">
@@ -159,7 +172,7 @@ export function Kpis(){
   </div>
   <div className="big-measure">{recHours!=null?`${recHours} h`:'—'} <small>{realRecHours!=null?'según tu reloj Garmin':'restantes estimadas'}</small></div>
   {recHours!=null&&<div className="track mt-3"><div style={{background:recInfo![1],width:Math.min(100,Math.max(4,(recHours/72)*100))+'%'}}/></div>}
-  <small className="mt-3 block">{realRecHours!=null?`Dato directo de Garmin Training Readiness${h?.readinessScore!=null?` · Disposición ${num(h.readinessScore,0)}/100`:''}.`:`Estimación basada en fatiga aguda (ATL ${last?num(last.atl,1):'—'}), forma (TSB ${last?num(last.balance,1):'—'})${h?.bodyBattery!=null?`, Body Battery ${num(h.bodyBattery)}`:''}${h?.sleepScore!=null?` y sueño ${num(h.sleepScore)}/100`:''}.`}</small>
+  <small className="mt-3 block">{realRecHours!=null?`Dato directo de Garmin Training Readiness${h?.readinessScore!=null?` · Disposición ${num(h.readinessScore,0)}/100`:''}.`:`Estimación con carga reciente (TSS hoy ${last?num(last.tss,0):'0'}, ATL ${last?num(last.atl,1):'—'}, TSB ${last?num(last.balance,1):'—'})${h?.bodyBattery!=null?`, Body Battery ${num(h.bodyBattery)}`:''}${h?.sleepScore!=null?` y sueño ${num(h.sleepScore)}/100`:''}.`}</small>
  </section>
  <section className="glass">
   <div className="between flex-wrap gap-2">
