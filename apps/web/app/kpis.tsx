@@ -45,13 +45,33 @@ export function ZonesCard({data}:{data:Performance}){
  })}</div>
  <small>{config?'Límites actuales de Garmin · '+(specific?meta(sport)[0]:'Perfil general'):'Sin límites configurados'}{config?.threshold?' · Umbral '+config.threshold+' ppm':''}</small></section>
 }
+function ctlInfo(ctl:number){
+ if(ctl<20)return ['Base inicial',pink,'< 20 · Carga baja o datos parciales'] as const
+ if(ctl<40)return ['Base moderada','#ffda79','20–40 · Construcción progresiva'] as const
+ if(ctl<70)return ['Buena forma',lime,'40–70 · Forma aeróbica sólida'] as const
+ return ['Forma alta',cyan,'70+ · Nivel alto / competición'] as const
+}
 export function Fitness({data,from,compact=false}:{data:Performance;from:string;compact?:boolean}){
  const [edit,set]=useState(false)
  const cache=useQueryClient()
  const mutation=useMutation({mutationFn:(targetCtl:number|null)=>api('performance/target','PATCH',{targetCtl}),onSuccess:()=>{set(false);void cache.invalidateQueries({queryKey:['performance/summary']})}})
  const last=data.fitness.at(-1)
+ const prev14=data.fitness.length>14?data.fitness.at(-15):null
+ const delta=last&&prev14?last.ctl-prev14.ctl:null
+ const lvl=last?ctlInfo(last.ctl):null
  return <section className="glass"><div className="between flex-wrap"><h2><ChartSpline/>Evolución de la carga</h2><Button variant="outline" onClick={()=>set(true)}><Target size={16}/>{data.targetCtl?'Objetivo '+num(data.targetCtl,1):'Fijar objetivo'}</Button></div>
- <div className="big-measure">{last?num(last.ctl,1):'—'} <small>CTL actual</small></div>
+ <div className="between flex-wrap gap-2 items-end">
+  <div className="big-measure">{last?num(last.ctl,1):'—'} <small>CTL actual</small>{delta!=null&&<small style={{color:delta>=0?lime:pink,marginLeft:8}}>{delta>=0?'▲':'▼'} {num(Math.abs(delta),1)} vs 14d</small>}</div>
+  {lvl&&<span className="badge" style={{color:lvl[1],borderColor:lvl[1]+'55',gap:6}}><i style={{width:8,height:8,borderRadius:99,background:lvl[1],display:'inline-block'}}/>{lvl[0]}</span>}
+ </div>
+ {lvl&&<div className="mt-2 mb-3">
+  <div className="flex gap-1" style={{height:6}}>
+   {([['<20',pink,0,20],['20–40','#ffda79',20,40],['40–70',lime,40,70],['70+',cyan,70,999]] as const).map(([key,col,min,max])=>(
+    <div key={key} title={key} style={{flex:1,borderRadius:99,background:last!.ctl>=min&&last!.ctl<max?col:col+'30'}}/>
+   ))}
+  </div>
+  <small className="mt-1 block" style={{opacity:.8}}>{lvl[2]} · Escala: &lt;20 baja · 20–40 moderada · 40–70 buena · 70+ alta</small>
+ </div>}
  <History points={data.fitness.filter(p=>p.day>=from)} series={[{field:'ctl',name:'Fitness · CTL',color:cyan},...compact?[]:[{field:'atl',name:'Fatiga · ATL',color:pink}]]} target={data.targetCtl}/>
  <small>Cálculo {data.coverage.known<data.coverage.total?'parcial ':''}con TSS de {data.coverage.known} de {data.coverage.total} actividades. Las sesiones sin TSS no aportan carga al cálculo.</small>
  {edit&&<Modal title="Objetivo de fitness" close={()=>set(false)}><form onSubmit={e=>{e.preventDefault();const n=new FormData(e.currentTarget).get('ctl');mutation.mutate(n?Number(n):null)}}><label>CTL objetivo<input name="ctl" type="number" min=".1" max="500" step=".1" defaultValue={data.targetCtl??''}/></label><small>Deja el campo vacío para quitar la línea de objetivo.</small><Button disabled={mutation.isPending}>Guardar objetivo</Button>{mutation.error?.message}</form></Modal>}
