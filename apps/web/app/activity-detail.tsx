@@ -296,13 +296,12 @@ export function ActivityDetail({ id }: { id: string }) {
   const cache = useQueryClient()
   const { data, error } = useData<FullActivity>('activities/' + id + '/full')
   const { data: aiStatus } = useData<{ configured: boolean; provider: string | null }>('ai/status')
-  const [aiOpen, setAiOpen] = useState(true)
+  const [aiOpen, setAiOpen] = useState(false)
   const autoAnalyzed = useRef<string | null>(null)
   const analyze = useMutation({
     mutationFn: (force: boolean) =>
       api<{ text: string; provider: string; model: string }>('ai/activity/' + id + (force ? '?force=1' : ''), 'POST'),
     onSuccess: () => {
-      setAiOpen(true)
       void cache.invalidateQueries({ queryKey: ['activities/' + id + '/full'] })
     },
   })
