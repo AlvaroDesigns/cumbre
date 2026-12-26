@@ -83,6 +83,8 @@ type ExtendedSummary = {
   waterMl: number | null
   bodyBatteryDiff: number | null
   trainingEffectLabel: string | null
+  aerobicTrainingEffect?: number | null
+  anaerobicTrainingEffect?: number | null
   runSeconds: number | null
   walkSeconds: number | null
   idleSeconds: number | null
@@ -318,6 +320,8 @@ export function ActivityDetail({ id }: { id: string }) {
   const savedAi = analyze.data ?? aiAnalysis ?? null
   const [sportName, sportColor, SportIcon] = meta(a.sport)
   const ins = a.insights
+  const teAerobic = ins?.aerobic ?? s?.aerobicTrainingEffect ?? null
+  const teAnaerobic = ins?.anaerobic ?? s?.anaerobicTrainingEffect ?? null
   const isPaceSport = ['running', 'walking', 'swimming'].includes(a.sport)
   const avgPace = paceText(a.seconds, a.meters)
   const movingPace = s?.avgMovingSpeed ? paceText(1000 / s.avgMovingSpeed, 1000) : null
@@ -667,7 +671,7 @@ export function ActivityDetail({ id }: { id: string }) {
         )}
       </div>
 
-      {(ins?.aerobic != null || ins?.anaerobic != null || s?.trainingEffectLabel != null) && (
+      {(teAerobic != null || teAnaerobic != null || s?.trainingEffectLabel != null) && (
         <section className="glass">
           <div className="between flex-wrap gap-2">
             <h2>
@@ -677,10 +681,10 @@ export function ActivityDetail({ id }: { id: string }) {
               <span className="badge">{formatTeLabel(s.trainingEffectLabel)}</span>
             )}
           </div>
-          {ins?.aerobic != null || ins?.anaerobic != null ? (
+          {teAerobic != null || teAnaerobic != null ? (
             <div className="te-list">
-              {ins?.aerobic != null && <TrainingEffectBar label="Aeróbico" value={ins.aerobic} />}
-              {ins?.anaerobic != null && <TrainingEffectBar label="Anaeróbico" value={ins.anaerobic} />}
+              {teAerobic != null && <TrainingEffectBar label="Aeróbico" value={teAerobic} />}
+              {teAnaerobic != null && <TrainingEffectBar label="Anaeróbico" value={teAnaerobic} />}
             </div>
           ) : (
             <small className="mt-2 block">

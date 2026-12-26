@@ -254,6 +254,8 @@ export type ActivityExtendedSummary = {
   waterMl: number | null
   bodyBatteryDiff: number | null
   trainingEffectLabel: string | null
+  aerobicTrainingEffect?: number | null
+  anaerobicTrainingEffect?: number | null
   runSeconds: number | null
   walkSeconds: number | null
   idleSeconds: number | null
@@ -624,6 +626,8 @@ export class Garmin {
           waterMl: numOrNull('waterEstimated'),
           bodyBatteryDiff: numOrNull('differenceBodyBattery'),
           trainingEffectLabel: strOrNull('trainingEffectLabel'),
+          aerobicTrainingEffect: numOrNull('trainingEffect') ?? numOrNull('aerobicTrainingEffect'),
+          anaerobicTrainingEffect: numOrNull('anaerobicTrainingEffect'),
           runSeconds: numOrNull('runTime') ?? numOrNull('runningTime') ?? fit.runSeconds,
           walkSeconds: numOrNull('walkTime') ?? numOrNull('walkingTime') ?? fit.walkSeconds,
           idleSeconds: numOrNull('standTime') ?? numOrNull('idleTime') ?? fit.idleSeconds,
