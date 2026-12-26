@@ -229,33 +229,47 @@ function teZoneLabel(val: number) {
   return 'Sobreesfuerzo'
 }
 
-function TrainingEffectBar({ label, value }: { label: string; value: number }) {
+function TrainingEffectGauge({ label, value }: { label: string; value: number }) {
   const clamped = Math.max(0, Math.min(5, value))
-  const pct = (clamped / 5.18) * 100
+  const pct = clamped / 5
   const color = teColor(clamped)
+  const r = 54
+  const c = 2 * Math.PI * r
+  const arcLen = c * 0.75
+  const fillLen = arcLen * pct
   return (
-    <div className="te-row">
-      <div className="between">
-        <strong>{label}</strong>
-        <small>{teZoneLabel(clamped)}</small>
+    <div className="te-gauge">
+      <div className="te-gauge-ring">
+        <svg viewBox="0 0 140 140" aria-label={`${label}: ${clamped.toFixed(1)}`}>
+          <circle
+            cx="70"
+            cy="70"
+            r={r}
+            fill="none"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={`${arcLen} ${c}`}
+            transform="rotate(135 70 70)"
+          />
+          {clamped > 0 && (
+            <circle
+              cx="70"
+              cy="70"
+              r={r}
+              fill="none"
+              stroke={color}
+              strokeWidth="10"
+              strokeLinecap="round"
+              strokeDasharray={`${fillLen} ${c}`}
+              transform="rotate(135 70 70)"
+            />
+          )}
+        </svg>
+        <div className="te-gauge-val">{num(clamped, 1)}</div>
       </div>
-      <div className="te-bar-wrap">
-        <div className="te-segments">
-          <span style={{ background: '#7a8087', flex: 1 }} />
-          <span style={{ background: '#7a8087', flex: 1 }} />
-          <span style={{ background: '#2185ff', flex: 1 }} />
-          <span style={{ background: '#12a647', flex: 1 }} />
-          <span style={{ background: '#f97316', flex: 1 }} />
-          <span style={{ background: '#ef4444', flex: 0.18 }} />
-        </div>
-        <div
-          className="te-dot"
-          style={{ left: `${pct}%`, background: color }}
-        />
-        <span className="te-value" style={{ left: `${pct}%` }}>
-          {clamped.toFixed(1)}
-        </span>
-      </div>
+      <strong>{label}</strong>
+      <small>{teZoneLabel(clamped)}</small>
     </div>
   )
 }
@@ -682,9 +696,9 @@ export function ActivityDetail({ id }: { id: string }) {
             )}
           </div>
           {teAerobic != null || teAnaerobic != null ? (
-            <div className="te-list">
-              {teAerobic != null && <TrainingEffectBar label="Aeróbico" value={teAerobic} />}
-              {teAnaerobic != null && <TrainingEffectBar label="Anaeróbico" value={teAnaerobic} />}
+            <div className="te-gauges">
+              {teAerobic != null && <TrainingEffectGauge label="Aeróbica" value={teAerobic} />}
+              {teAnaerobic != null && <TrainingEffectGauge label="Anaeróbico" value={teAnaerobic} />}
             </div>
           ) : (
             <small className="mt-2 block">
