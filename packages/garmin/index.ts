@@ -25,7 +25,7 @@ const activity = z.object({
   avgPower: metric,
   activityTrainingLoad: metric,
   trainingStressScore: metric,
- vO2MaxValue:metric,aerobicTrainingEffect:metric,anaerobicTrainingEffect:metric,lactateThresholdBpm:metric,
+ vO2MaxValue:metric,aerobicTrainingEffect:metric,trainingEffect:metric,anaerobicTrainingEffect:metric,lactateThresholdBpm:metric,
  hrTimeInZone_1:metric,hrTimeInZone_2:metric,hrTimeInZone_3:metric,hrTimeInZone_4:metric,hrTimeInZone_5:metric,
  fastestSplit_1000:metric,fastestSplit_5000:metric,fastestSplit_10000:metric,fastestSplit_21098:metric,fastestSplit_42195:metric,
  activeSets:metric,totalReps:metric,
@@ -60,7 +60,7 @@ export function normalize(a: z.output<typeof activity>) {
     load: a.activityTrainingLoad,
     tss: a.trainingStressScore,
     insights:{
-     vo2:a.vO2MaxValue,aerobic:a.aerobicTrainingEffect,anaerobic:a.anaerobicTrainingEffect,threshold:a.lactateThresholdBpm,
+     vo2:a.vO2MaxValue,aerobic:a.aerobicTrainingEffect??a.trainingEffect??null,anaerobic:a.anaerobicTrainingEffect??null,threshold:a.lactateThresholdBpm,
      zones:[a.hrTimeInZone_1,a.hrTimeInZone_2,a.hrTimeInZone_3,a.hrTimeInZone_4,a.hrTimeInZone_5],
      splits:[a.fastestSplit_1000,a.fastestSplit_5000,a.fastestSplit_10000,a.fastestSplit_21098,a.fastestSplit_42195],
      sets:a.activeSets,reps:a.totalReps,
