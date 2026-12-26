@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'wouter'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -297,6 +297,7 @@ export function ActivityDetail({ id }: { id: string }) {
   const { data, error } = useData<FullActivity>('activities/' + id + '/full')
   const { data: aiStatus } = useData<{ configured: boolean; provider: string | null }>('ai/status')
   const [aiOpen, setAiOpen] = useState(true)
+  const autoAnalyzed = useRef<string | null>(null)
   const analyze = useMutation({
     mutationFn: (force: boolean) =>
       api<{ text: string; provider: string; model: string }>('ai/activity/' + id + (force ? '?force=1' : ''), 'POST'),
@@ -305,6 +306,13 @@ export function ActivityDetail({ id }: { id: string }) {
       void cache.invalidateQueries({ queryKey: ['activities/' + id + '/full'] })
     },
   })
+  useEffect(() => {
+    if (!data || !aiStatus?.configured) return
+    if (data.aiAnalysis || analyze.data || analyze.isPending || analyze.error) return
+    if (autoAnalyzed.current === id) return
+    autoAnalyzed.current = id
+    analyze.mutate(false)
+  }, [data, aiStatus?.configured, id, analyze])
   if (!data) return error ? <Pending error={error} /> : <ActivityDetailSkeleton />
 
   const { activity: a, laps, summary: s, series, zoneConfig, ftp, aiAnalysis } = data
@@ -408,7 +416,7 @@ export function ActivityDetail({ id }: { id: string }) {
         )}
       </div>
 
-      {(savedAi || analyze.error) && (
+      {(savedAi || analyze.isPending || analyze.error) && (
         <section className="glass">
           <div className="between flex-wrap gap-2">
             <button
@@ -418,8 +426,8 @@ export function ActivityDetail({ id }: { id: string }) {
               onClick={() => setAiOpen((v) => !v)}
             >
               <Sparkles size={18} color="#78e7fa" />
-              <h2>Análisis de la sesión</h2>
-              {aiOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              <h2>{analyze.isPending && !savedAi ? 'Analizando sesión con IA…' : 'Análisis de la sesión'}</h2>
+              {savedAi && (aiOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />)}
             </button>
             {aiStatus?.configured && savedAi && (
               <Button
@@ -435,6 +443,13 @@ export function ActivityDetail({ id }: { id: string }) {
             )}
           </div>
           {analyze.error && <p className="mt-3" role="alert">{analyze.error.message}</p>}
+          {analyze.isPending && !savedAi && (
+            <div className="stack mt-3" aria-busy="true">
+              <div className="skel skel-sm" style={{ width: '92%' }} />
+              <div className="skel skel-sm" style={{ width: '80%' }} />
+              <div className="skel skel-sm" style={{ width: '68%' }} />
+            </div>
+          )}
           {savedAi && aiOpen && (
             <div className="mt-3">
               <FormattedMessage content={savedAi.text} />
@@ -653,7 +668,7 @@ export function ActivityDetail({ id }: { id: string }) {
         )}
       </div>
 
-      {(ins?.aerobic != null || ins?.anaerobic != null) && (
+      {(ins?.aerobic != null || ins?.anaerobic != null || s?.trainingEffectLabel != null) && (
         <section className="glass">
           <div className="between flex-wrap gap-2">
             <h2>
@@ -663,10 +678,16 @@ export function ActivityDetail({ id }: { id: string }) {
               <span className="badge">{formatTeLabel(s.trainingEffectLabel)}</span>
             )}
           </div>
-          <div className="te-list">
-            {ins?.aerobic != null && <TrainingEffectBar label="Aeróbico" value={ins.aerobic} />}
-            {ins?.anaerobic != null && <TrainingEffectBar label="Anaeróbico" value={ins.anaerobic} />}
-          </div>
+          {ins?.aerobic != null || ins?.anaerobic != null ? (
+            <div className="te-list">
+              {ins?.aerobic != null && <TrainingEffectBar label="Aeróbico" value={ins.aerobic} />}
+              {ins?.anaerobic != null && <TrainingEffectBar label="Anaeróbico" value={ins.anaerobic} />}
+            </div>
+          ) : (
+            <small className="mt-2 block">
+              Garmin no incluyó los valores numéricos de Training Effect en esta sesión.
+            </small>
+          )}
         </section>
       )}
 
