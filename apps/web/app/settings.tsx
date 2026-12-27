@@ -312,11 +312,11 @@ export function Integrations({
               <div className="pair">
                 <label>
                   Client ID
-                  <input name="clientId" maxLength={64} placeholder="Ej. 148980" />
+                  <input name="clientId" autoComplete="off" maxLength={64} placeholder="Ej. 148980" />
                 </label>
                 <label>
                   Client Secret
-                  <input name="clientSecret" type="password" maxLength={128} />
+                  <input name="clientSecret" type="password" autoComplete="new-password" maxLength={128} />
                 </label>
               </div>
               <a
@@ -327,14 +327,21 @@ export function Integrations({
               >
                 Abrir Strava API Settings <ExternalLink size={12} />
               </a>
-              <label>
-                Access Token (opcional si usas OAuth)
-                <input name="accessToken" type="password" minLength={6} maxLength={512} />
-              </label>
-              <label>
-                Refresh Token (opcional)
-                <input name="refreshToken" type="password" maxLength={256} />
-              </label>
+              <details className="mt-2 mb-3">
+                <summary className="cursor-pointer text-xs opacity-75">
+                  Avanzado: introducir tokens manualmente (solo si ya tienen activity:read_all)
+                </summary>
+                <div className="stack mt-2" style={{ gap: 10 }}>
+                  <label>
+                    Access Token
+                    <input name="accessToken" type="password" autoComplete="new-password" minLength={6} maxLength={512} />
+                  </label>
+                  <label>
+                    Refresh Token
+                    <input name="refreshToken" type="password" autoComplete="new-password" maxLength={256} />
+                  </label>
+                </div>
+              </details>
               <div className="int-actions">
                 <Button disabled={saveStrava.isPending}>Autorizar / Guardar</Button>
                 <Button type="button" variant="outline" onClick={() => setStravaConfig(false)}>
