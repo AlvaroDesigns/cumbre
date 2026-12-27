@@ -42,8 +42,14 @@ try {
       const req = route.request()
       const { origin, pathname } = new URL(req.url())
       if (origin === web) {
-        if (pathname === '/' || pathname === '/integrations' || /^\/(assets\/[\w.-]+|icon.svg|cumbre.png)$/.test(pathname)) {
-          return route.fulfill({ path: dist + (pathname === '/' || pathname === '/integrations' ? '/index.html' : pathname) })
+        if (
+          pathname === '/' ||
+          pathname === '/integrations' ||
+          /^\/(assets\/[\w.-]+|icon.svg|cumbre.png)$/.test(pathname)
+        ) {
+          return route.fulfill({
+            path: dist + (pathname === '/' || pathname === '/integrations' ? '/index.html' : pathname),
+          })
         }
         return route.abort()
       }
@@ -76,12 +82,15 @@ try {
       protectedRequests++
       if (!authenticated) errors.push('Petición privada sin sesión')
       if (pathname === '/integrations/strava/status') {
-        return route.fulfill({headers,json:{configured:linked,canAuthorize:true,latest:null}})
+        return route.fulfill({ headers, json: { configured: linked, canAuthorize: true, latest: null } })
       }
       if (pathname === '/integrations/strava/auth-url') {
-        assert.equal(new URL(req.url()).searchParams.get('redirectUri'), api + '/integrations/strava/callback')
-        linked=true
-        return route.fulfill({headers,json:{url:web+'/integrations?strava=ok'}})
+        assert.equal(
+          new URL(req.url()).searchParams.get('redirectUri'),
+          api + '/integrations/strava/callback',
+        )
+        linked = true
+        return route.fulfill({ headers, json: { url: web + '/integrations?strava=ok' } })
       }
       if (pathname === '/integrations/strava/sync') syncCount++
       const json = pathname === '/dashboard/summary' ? { current: { count: 0 } } : { configured: false }
@@ -104,13 +113,13 @@ try {
         assert.ok(session?.httpOnly && session.secure)
       }
       if (mode === 'bearer') {
-        await page.goto(web+'/integrations')
-        await page.getByText('Falta autorizar',{exact:true}).waitFor()
-        await page.getByRole('button',{name:'Autorizar con Strava',exact:true}).click()
-        await page.getByText('Strava autorizado correctamente.',{exact:true}).waitFor()
-        await page.getByText('Conectado',{exact:true}).waitFor()
-        assert.equal(syncCount,1)
-        assert.equal(new URL(page.url()).search,'')
+        await page.goto(web + '/integrations')
+        await page.getByText('Falta autorizar', { exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Autorizar con Strava', exact: true }).click()
+        await page.getByText('Strava autorizado correctamente.', { exact: true }).waitFor()
+        await page.getByText('Conectado', { exact: true }).waitFor()
+        assert.equal(syncCount, 1)
+        assert.equal(new URL(page.url()).search, '')
       }
     } else {
       await page.getByRole('alert').filter({ hasText: 'sesión no se ha guardado' }).waitFor()

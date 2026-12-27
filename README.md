@@ -35,7 +35,13 @@ Abre [Cumbre](http://localhost:3000) en el equipo local. Elige un usuario de 2 a
 
 La contraseña se guarda con scrypt y sal aleatoria en User. El identificador de sesión se genera con 32 bytes aleatorios, se entrega en la cookie HttpOnly `cumbre_session` y se almacena como HMAC en Session. Caduca a los siete días. Con WEB_URL en HTTPS la API usa `Secure` y `SameSite=None`. En HTTP local usa `SameSite=Lax`. Cerrar sesión elimina la sesión actual. Cambiar la contraseña en Configuración cierra todas. El servidor limita los intentos y comprueba el origen de las operaciones de escritura.
 
-Tras el login, la web comprueba que `GET /auth/session` devuelva `authenticated: true`. Si la web y la API pertenecen a sitios distintos, el navegador puede bloquear la cookie de terceros. Para evitar esa dependencia, sirve la API en un subdominio HTTPS del mismo sitio que la web o mediante un proxy en `/api`. Ejecuta `node qa/login.mjs` desde la raíz para probar el acceso entre dominios, la recarga y el caso sin cookie en Chrome con datos simulados.
+Tras el login, la web comprueba que `GET /auth/session` devuelva `authenticated: true`. La API también devuelve un token de sesión que la web envía mediante `Authorization: Bearer`. Así puede acceder cuando el navegador bloquea cookies de terceros. El token se conserva en `localStorage` si está disponible. Si el navegador bloquea también el almacenamiento, solo se mantiene en memoria hasta salir de la página. Ejecuta `node qa/login.mjs` para probar Chrome y `QA_BROWSER=webkit node qa/login.mjs` para probar WebKit con datos simulados.
+
+### Vincular Strava
+
+En Configuración → Integraciones → Strava, copia el dominio de devolución que muestra el formulario en **Authorization Callback Domain** de [Strava API Settings](https://www.strava.com/settings/api). Escribe solo el nombre del servidor, sin protocolo ni ruta. Introduce el Client ID y el Client Secret en Cumbre, autoriza la lectura de actividades y vuelve a la aplicación. La tarjeta distingue la autorización pendiente de una cuenta conectada.
+
+Al regresar se inicia la primera importación. **Sincronizar** actualiza los últimos días y **Histórico** vuelve a leer desde la fecha configurada. La importación agrupa por fecha local y actualiza cada actividad por su identificador de Strava. Si también importas el mismo entrenamiento desde Garmin, los dos proveedores usan identificadores distintos y puede aparecer dos veces.
 
 ### Neon
 
