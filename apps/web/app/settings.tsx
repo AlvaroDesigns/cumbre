@@ -62,6 +62,29 @@ export function Integrations({
     refetchInterval: (q) => (q.state.data?.latest?.status === 'running' ? 1300 : 15000),
   })
   useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const state = params.get('strava')
+    if (!state) return
+    const msgs: Record<string, { kind: 'ok' | 'error'; text: string }> = {
+      ok: { kind: 'ok', text: 'Strava autorizado correctamente. Sincronizando tus actividades…' },
+      missing_scope: { kind: 'error', text: 'Falta el permiso de actividades. Marca la casilla en Strava.' },
+      missing_client: { kind: 'error', text: 'Faltan Client ID o Client Secret de Strava.' },
+      auth_error: { kind: 'error', text: 'No se pudo validar la sesión de autorización con Strava.' },
+      token_error: { kind: 'error', text: 'Strava no devolvió un token válido. Revisa tu Client Secret.' },
+      error: { kind: 'error', text: 'Autorización de Strava cancelada o con error.' },
+    }
+    const found = msgs[state]
+    if (found) setStravaNotice(found)
+    if (state === 'ok') {
+      void api('integrations/strava/sync', 'POST').finally(() => {
+        void cache.invalidateQueries({ queryKey: ['integrations/strava/status'] })
+      })
+    }
+    params.delete('strava')
+    const clean = params.toString()
+    history.replaceState(null, '', location.pathname + (clean ? '?' + clean : ''))
+  }, [cache])
+  useEffect(() => {
     if (strava?.latest?.finished && strava.latest.status === 'success') {
       void cache.invalidateQueries({
         predicate: (q) => !['status', 'auth/session', 'integrations/strava/status'].includes(String(q.queryKey[0])),
@@ -69,6 +92,7 @@ export function Integrations({
     }
   }, [strava?.latest?.finished, strava?.latest?.status, cache])
   const [stravaConfig, setStravaConfig] = useState(false)
+  const [stravaNotice, setStravaNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [provider, setProvider] = useState<DeviceProvider>(s?.deviceProvider ?? 'garmin')
   const [model, setModel] = useState(s?.deviceModel ?? '')
   const saveStrava = useMutation({
@@ -231,6 +255,11 @@ export function Integrations({
                 </div>
               </div>
 
+              {stravaNotice && (
+                <p role={stravaNotice.kind === 'error' ? 'alert' : 'status'}>
+                  {stravaNotice.text}
+                </p>
+              )}
               {strava?.latest?.error && <p role="alert">{strava.latest.error}</p>}
               {!strava?.latest?.error && strava?.latest?.status === 'success' && (
                 <small>Última sincronización: {strava.latest.count} actividad(es) procesadas.</small>
@@ -258,13 +287,19 @@ export function Integrations({
                 const accessToken = String(f.get('accessToken') || '').trim()
                 const refreshToken = String(f.get('refreshToken') || '').trim()
                 if (clientId && clientSecret && !accessToken && !refreshToken) {
-                  void api('integrations/strava', 'PATCH', { clientId, clientSecret }).then(() => {
-                    const base = apiBase.startsWith('http') ? apiBase : location.origin + apiBase
-                    const redirect = encodeURIComponent(base + '/integrations/strava/callback')
-                    location.assign(
-                      `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(clientId)}&response_type=code&redirect_uri=${redirect}&approval_prompt=force&scope=read,activity:read_all`,
-                    )
-                  })
+                  void api('integrations/strava', 'PATCH', { clientId, clientSecret })
+                    .then(() => {
+                      const base = apiBase.startsWith('http') ? apiBase : location.origin + apiBase
+                      const redirect = encodeURIComponent(base + '/integrations/strava/callback')
+                      return api<{ url: string }>(`integrations/strava/auth-url?redirectUri=${redirect}`)
+                    })
+                    .then(({ url }) => {
+                      location.assign(url)
+                    })
+                    .catch((err: Error) => {
+                      setStravaNotice({ kind: 'error', text: err.message })
+                      setStravaConfig(false)
+                    })
                   return
                 }
                 saveStrava.mutate(f)

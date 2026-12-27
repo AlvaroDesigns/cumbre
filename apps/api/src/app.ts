@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { DateTime } from 'luxon'
 import {
   Inject,
@@ -337,12 +338,40 @@ class Data {
   @HttpCode(202) @Post('integrations/strava/backfill') stravaBackfill(@Req() req: AuthedRequest) {
     return this.sync.startStrava('backfill', uid(req))
   }
+  @Get('integrations/strava/auth-url')
+  async stravaAuthUrl(@Req() req: AuthedRequest, @Query('redirectUri') redirectUri?: string) {
+    const id = uid(req)
+    const integration = await this.db.integration.findUnique({
+      where: { userId_provider: { userId: id, provider: 'strava' } },
+    })
+    const raw = decryptSecret(integration?.apiKey)
+    let clientId = ''
+    try {
+      clientId = (JSON.parse(raw) as { clientId?: string }).clientId ?? ''
+    } catch {
+      // ignore
+    }
+    if (!clientId) throw new BadRequestException('Guarda primero tu Client ID y Client Secret de Strava')
+    const payload = Buffer.from(JSON.stringify({ uid: id, exp: Date.now() + 10 * 60_000 })).toString('base64url')
+    const sig = createHmac('sha256', env.SESSION_SECRET || 'dev').update(payload).digest('base64url')
+    const state = `${payload}.${sig}`
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim()
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    const fallbackCallback = `${proto}://${host}/integrations/strava/callback`
+    const callback = redirectUri && /^https?:\/\//.test(redirectUri) ? redirectUri : fallbackCallback
+    const url =
+      `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(clientId)}` +
+      `&response_type=code&redirect_uri=${encodeURIComponent(callback)}` +
+      `&approval_prompt=force&scope=read,activity:read_all&state=${encodeURIComponent(state)}`
+    return { url }
+  }
   @Get('integrations/strava/callback')
   async stravaCallback(
     @Req() req: AuthedRequest,
     @Res() res: Response,
     @Query('code') code?: string,
     @Query('scope') scope?: string,
+    @Query('state') state?: string,
     @Query('error') oauthError?: string,
   ) {
     const webRoot = new URL(env.WEB_URL).origin
@@ -350,7 +379,27 @@ class Data {
     if (scope && !scope.includes('activity:read')) {
       return res.redirect(webRoot + '/integrations?strava=missing_scope')
     }
-    const id = uid(req)
+    let id = req.userId ?? ''
+    if (state && state.includes('.')) {
+      const [payload, sig] = state.split('.')
+      if (payload && sig) {
+        const expected = createHmac('sha256', env.SESSION_SECRET || 'dev').update(payload).digest('base64url')
+        const a = Buffer.from(sig)
+        const b = Buffer.from(expected)
+        if (a.length === b.length && timingSafeEqual(a, b)) {
+          try {
+            const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+              uid?: string
+              exp?: number
+            }
+            if (parsed.uid && parsed.exp && parsed.exp > Date.now()) id = parsed.uid
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+    if (!id) return res.redirect(webRoot + '/integrations?strava=auth_error')
     const integration = await this.db.integration.findUnique({
       where: { userId_provider: { userId: id, provider: 'strava' } },
     })

@@ -55,7 +55,17 @@ export class Guard implements CanActivate {
       req.headers.origin !== new URL(env.WEB_URL).origin
     )
       throw new ForbiddenException()
-    if (['/auth/login', '/auth/setup', '/auth/register', '/auth/session', '/healthz'].includes(req.path)) return true
+    if (
+      [
+        '/auth/login',
+        '/auth/setup',
+        '/auth/register',
+        '/auth/session',
+        '/healthz',
+        '/integrations/strava/callback',
+      ].includes(req.path)
+    )
+      return true
     const session = await valid(this.db, req)
     if (!session) throw new UnauthorizedException()
     req.userId = session.userId

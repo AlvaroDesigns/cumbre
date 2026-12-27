@@ -138,26 +138,30 @@ export class Strava {
         signal: AbortSignal.timeout(25000),
       }).catch(() => null)
       if (r?.ok) return r
-      await r?.body?.cancel()
       if (r?.status === 401 && i === 0 && this.creds.refreshToken && this.creds.clientId && this.creds.clientSecret) {
+        await r.body?.cancel()
         this.creds.accessToken = undefined
         await this.refreshAccessToken()
         continue
       }
-      if (r?.status === 401)
+      if (r?.status === 401) {
+        await r.body?.cancel()
         throw new StravaError(
           'Token de Strava sin permiso activity:read_all (alcance: read) o caducado. Usa Autorizar con Strava (OAuth).',
         )
+      }
       if (r?.status === 403) {
         const body = await r.text().catch(() => '')
         if (body.includes('Inactive'))
           throw new StravaError(
             'Tu aplicación de Strava está inactiva (Status: Inactive). Revísala o crea una nueva en strava.com/settings/api.',
           )
+        const detail = body ? ` Detalle: ${body.slice(0, 180)}` : ''
         throw new StravaError(
-          'Strava rechazó el acceso (403). Asegúrate de marcar la casilla de actividades al autorizar en Strava.',
+          `Strava rechazó el acceso (403). Asegúrate de marcar la casilla de actividades al autorizar en Strava.${detail}`,
         )
       }
+      await r?.body?.cancel()
       if (r?.status === 429) {
         if (i < 2) {
           await this.sleep(2000 * (i + 1))
