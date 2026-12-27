@@ -128,11 +128,12 @@ function Login({ ready, setup, localSetup }: Pick<Session, 'ready' | 'setup' | '
         await api('auth/register', 'POST', { name, email: username, password, device })
       }
       const loginRes = await api<{ ok: boolean; token?: string }>('auth/login', 'POST', { username, password })
-      if (loginRes.token) setAuthToken(loginRes.token)
+      setAuthToken(loginRes.token ?? null)
       const session = await api<Session>('auth/session')
       if (!session.authenticated) {
+        setAuthToken(null)
         throw new Error(
-          'El servidor aceptó tus datos, pero la sesión no se ha guardado. Comprueba la conexión HTTPS y los permisos de cookies de Cumbre.',
+          'El servidor aceptó tus datos, pero la sesión no se ha guardado. Actualiza la página y vuelve a entrar.',
         )
       }
       return session
@@ -326,6 +327,14 @@ function Login({ ready, setup, localSetup }: Pick<Session, 'ready' | 'setup' | '
     </main>
   )
 }
+function preference<T>(action: () => T): T | undefined {
+  try {
+    return action()
+  } catch {
+    // Preferences are optional in privacy-restricted browsers.
+    return undefined
+  }
+}
 function Shell({ path, session }: { path: string; session: Session }) {
   const cache = useQueryClient()
   const { data: status, error } = useQuery({
@@ -356,7 +365,7 @@ function Shell({ path, session }: { path: string; session: Session }) {
     mutationFn: () => api('auth/logout', 'POST'),
     onSuccess: () => {
       setAuthToken(null)
-      sessionStorage.removeItem('filters')
+      preference(() => sessionStorage.removeItem('filters'))
       location.replace('/')
     },
   })
@@ -376,7 +385,7 @@ function Shell({ path, session }: { path: string; session: Session }) {
   const [period, setPeriod] = useState(periods[0])
   const [custom, setCustom] = useState(periodRange(periods[2]))
   useEffect(() => {
-    const saved = sessionStorage.getItem('filters')
+    const saved = preference(() => sessionStorage.getItem('filters'))
     if (saved) {
       const f = JSON.parse(saved)
       setPeriod(f.period)
@@ -385,10 +394,10 @@ function Shell({ path, session }: { path: string; session: Session }) {
     }
   }, [])
   useEffect(() => {
-    sessionStorage.setItem('filters', JSON.stringify({ sport, period, custom }))
+    preference(() => sessionStorage.setItem('filters', JSON.stringify({ sport, period, custom })))
   }, [sport, period, custom])
   const [bg, setBg] = useState('')
-  useEffect(() => setBg(localStorage.getItem('background') || ''), [])
+  useEffect(() => setBg(preference(() => localStorage.getItem('background')) || ''), [])
   const { from, to } = period === periods[6] ? custom : periodRange(period)
   const query = new URLSearchParams({ from, to, ...(sport && { sport }) }).toString()
   const filtering = !path || path === 'activities'
@@ -579,7 +588,7 @@ function Shell({ path, session }: { path: string; session: Session }) {
               bg={bg}
               change={(s) => {
                 setBg(s)
-                localStorage.setItem('background', s)
+                preference(() => localStorage.setItem('background', s))
               }}
               status={status}
               busy={busy}

@@ -71,6 +71,11 @@ export type StravaCredentials = {
   refreshToken?: string
   clientId?: string
   clientSecret?: string
+  pending?: { clientId: string; clientSecret: string; nonce?: string }
+}
+
+export function stravaConfigured(creds: StravaCredentials) {
+  return Boolean(creds.accessToken || (creds.refreshToken && creds.clientId && creds.clientSecret))
 }
 
 export function parseStravaCredentials(raw: string): StravaCredentials {
@@ -78,10 +83,9 @@ export function parseStravaCredentials(raw: string): StravaCredentials {
   if (!trimmed) return {}
   if (trimmed.startsWith('{')) {
     try {
-      const parsed = JSON.parse(trimmed) as StravaCredentials
-      return parsed
+      return JSON.parse(trimmed) as StravaCredentials
     } catch {
-      return { accessToken: trimmed }
+      return {}
     }
   }
   return { accessToken: trimmed }
@@ -95,6 +99,7 @@ export class Strava {
     rawCredentials: string,
     private readonly request = fetch,
     private readonly sleep = wait,
+    private readonly onRefresh?: (credentials: StravaCredentials) => Promise<void>,
   ) {
     this.creds = parseStravaCredentials(rawCredentials)
   }
@@ -126,6 +131,8 @@ export class Strava {
       accessToken: data.access_token,
       refreshToken: data.refresh_token || this.creds.refreshToken,
     }
+    // Strava invalidates the previous refresh token before the first page is read.
+    await this.onRefresh?.(this.creds)
     return data.access_token
   }
 
@@ -147,7 +154,7 @@ export class Strava {
       if (r?.status === 401) {
         await r.body?.cancel()
         throw new StravaError(
-          'Token de Strava sin permiso activity:read_all (alcance: read) o caducado. Usa Autorizar con Strava (OAuth).',
+          'Strava rechazó el token. Vuelve a autorizar la cuenta con permiso de lectura de actividades.',
         )
       }
       if (r?.status === 403) {
@@ -156,9 +163,8 @@ export class Strava {
           throw new StravaError(
             'Tu aplicación de Strava está inactiva (Status: Inactive). Revísala o crea una nueva en strava.com/settings/api.',
           )
-        const detail = body ? ` Detalle: ${body.slice(0, 180)}` : ''
         throw new StravaError(
-          `Strava rechazó el acceso (403). Asegúrate de marcar la casilla de actividades al autorizar en Strava.${detail}`,
+          'Strava rechazó el acceso (403). Comprueba los permisos y el estado de la aplicación en Strava.',
         )
       }
       await r?.body?.cancel()
@@ -176,8 +182,9 @@ export class Strava {
   }
 
   async activities(from: string, to: string): Promise<ImportRow[]> {
-    const after = Math.floor(Date.parse(from + 'T00:00:00Z') / 1000)
-    const before = Math.floor(Date.parse(to + 'T23:59:59Z') / 1000)
+    // The API filters UTC instants, while Cumbre groups sessions by their local day.
+    const after = Date.parse(from + 'T00:00:00Z') / 1000 - 86400
+    const before = Date.parse(to + 'T00:00:00Z') / 1000 + 2 * 86400
     const rows = new Map<string, ImportRow>()
     for (let page = 1; ; page++) {
       const query = new URLSearchParams({
@@ -192,9 +199,8 @@ export class Strava {
       if (!parsed.data.length) return [...rows.values()]
       for (const item of parsed.data) {
         const row = normalizeStrava(item)
-        rows.set(row.externalId, row)
+        if (row.day >= from && row.day <= to) rows.set(row.externalId, row)
       }
-      if (parsed.data.length < 100) return [...rows.values()]
       await this.sleep(250)
     }
   }

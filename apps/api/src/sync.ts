@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import { Client } from 'pg'
-import { Garmin, GarminError, Strava, StravaError, type HrvSleepEntry, type ImportRow } from '@cumbre/garmin'
+import { Garmin, GarminError, parseStravaCredentials, stravaConfigured, Strava, StravaError, type HrvSleepEntry, type ImportRow } from '@cumbre/garmin'
 import { shift, today, type DeviceProvider, type Oxygen, type Zones } from '@cumbre/types'
 import { demo, env, provider, userId, ready } from './config'
 import { decryptSecret, encryptSecret } from './crypto'
@@ -16,8 +16,7 @@ import { Db } from './db'
 import { examples } from './demo'
 const since = env.GARMIN_SYNC_START_DATE,
   interval = env.GARMIN_SYNC_INTERVAL_MINUTES
-const configured = demo || !!env.GARMIN_API_KEY
-const enabled = configured && env.GARMIN_SYNC_ENABLED && !demo
+const enabled = env.GARMIN_SYNC_ENABLED && !demo
 @Injectable()
 export class Sync {
   private client = new Garmin(env.GARMIN_API_KEY)
@@ -28,23 +27,20 @@ export class Sync {
     return this.db.syncLog.findMany({ where: { userId: uid }, take, orderBy: { started: 'desc' } })
   }
   async status(uid = userId) {
-    const [settings, integration] = await Promise.all([
-      this.db.userSettings.findUnique({ where: { userId: uid } }),
-      this.db.integration.findFirst({ where: { userId: uid }, orderBy: { lastSuccess: 'desc' } }),
-    ])
+    const settings = await this.db.userSettings.findUnique({ where: { userId: uid } })
     const deviceProvider = (settings?.deviceProvider ?? 'garmin') as DeviceProvider
-    const activeIntegration =
-      (await this.db.integration.findUnique({ where: { userId_provider: { userId: uid, provider: demo ? provider : deviceProvider } } })) ??
-      integration
-    const hasKey = demo || !!env.GARMIN_API_KEY || !!activeIntegration?.apiKey
-    const latest = await this.db.syncLog.findFirst({
-      where: { userId: uid, kind: { not: { startsWith: 'strava' } } },
-      orderBy: { started: 'desc' },
+    const activeIntegration = await this.db.integration.findUnique({
+      where: { userId_provider: { userId: uid, provider: demo ? provider : deviceProvider } },
     })
+    const isStrava = !demo && deviceProvider === 'strava'
+    const hasKey = isStrava
+      ? stravaConfigured(parseStravaCredentials(decryptSecret(activeIntegration?.apiKey)))
+      : demo || !!activeIntegration?.apiKey || (deviceProvider === 'garmin' && uid === userId && !!env.GARMIN_API_KEY)
+    const latest = await this.latestSync(uid, isStrava)
     return {
       demo,
       configured: hasKey,
-      enabled: hasKey && env.GARMIN_SYNC_ENABLED && !demo && (deviceProvider === 'garmin' || deviceProvider === 'strava'),
+      enabled: hasKey && enabled && uid === userId && (deviceProvider === 'garmin' || deviceProvider === 'strava'),
       since,
       interval,
       lastSuccess: activeIntegration?.lastSuccess ?? null,
@@ -53,79 +49,29 @@ export class Sync {
       deviceModel: settings?.deviceModel ?? activeIntegration?.deviceModel ?? null,
     }
   }
+  private latestSync(uid: string, strava: boolean) {
+    return this.db.syncLog.findFirst({
+      where: { userId: uid, kind: strava ? { startsWith: 'strava-' } : { not: { startsWith: 'strava-' } } },
+      orderBy: { started: 'desc' },
+    })
+  }
   async stravaStatus(uid = userId) {
     const integration = await this.db.integration.findUnique({
       where: { userId_provider: { userId: uid, provider: 'strava' } },
     })
-    const latest = await this.db.syncLog.findFirst({
-      where: { userId: uid, kind: { startsWith: 'strava' } },
-      orderBy: { started: 'desc' },
-    })
+    const creds = parseStravaCredentials(decryptSecret(integration?.apiKey))
+    const latest = await this.latestSync(uid, true)
     return {
-      configured: !!integration?.apiKey,
+      configured: stravaConfigured(creds),
+      canAuthorize: !!(creds.pending || (creds.clientId && creds.clientSecret)),
       since,
       lastSuccess: integration?.lastSuccess ?? null,
       latest,
     }
   }
-  async startStrava(kind: 'manual' | 'backfill', uid = userId) {
-    const integration = await this.db.integration.findUnique({
-      where: { userId_provider: { userId: uid, provider: 'strava' } },
-    })
-    const apiKey = decryptSecret(integration?.apiKey)
-    if (!apiKey) throw new ServiceUnavailableException('Configura el token de Strava primero')
-    if (this.busy) throw new ConflictException('Ya hay una sincronización en curso')
-    this.busy = true
-    const from =
-      kind === 'backfill' || !integration?.lastSuccess
-        ? since
-        : [since, shift(integration.lastSuccess.toISOString().slice(0, 10), -3)].sort()[1]
-    const log = await this.db.syncLog.create({ data: { kind: 'strava-' + kind, userId: uid, status: 'running' } })
-    const execute = async () => {
-      try {
-        const strava = new Strava(apiKey)
-        const rows = from > today() ? [] : await strava.activities(from, today())
-        const refreshed = strava.credentials.refreshToken
-          ? encryptSecret(JSON.stringify(strava.credentials))
-          : undefined
-        const stravaKey = { userId: uid, provider: 'strava' }
-        await this.db.$transaction(
-          async (tx) => {
-            for (const row of rows) {
-              await tx.activity.upsert({
-                where: { userId_provider_externalId: { ...stravaKey, externalId: row.externalId } },
-                create: { ...stravaKey, ...row },
-                update: row,
-              })
-            }
-            const lastSuccess = new Date()
-            await tx.integration.upsert({
-              where: { userId_provider: stravaKey },
-              create: { ...stravaKey, since, lastSuccess, ...(refreshed ? { apiKey: refreshed } : {}) },
-              update: { since, lastSuccess, ...(refreshed ? { apiKey: refreshed } : {}) },
-            })
-            await tx.syncLog.update({
-              where: { id: log.id },
-              data: { finished: lastSuccess, status: 'success', count: rows.length },
-            })
-          },
-          { timeout: 120000 },
-        )
-      } catch (e) {
-        await this.db.syncLog.update({
-          where: { id: log.id },
-          data: {
-            finished: new Date(),
-            status: 'error',
-            error: e instanceof StravaError ? e.message : 'No se pudo completar la importación de Strava',
-          },
-        })
-      } finally {
-        this.busy = false
-      }
-    }
-    void execute().catch(() => Logger.error('Error al registrar sincronización de Strava'))
-    return log
+  startStrava(kind: 'manual' | 'backfill', uid = userId) {
+    if (demo) throw new ServiceUnavailableException('Strava no está disponible en modo demo')
+    return this.start(kind, uid, 'strava')
   }
   onApplicationBootstrap() {
     if (ready && (enabled || demo)) void this.tick()
@@ -134,6 +80,7 @@ export class Sync {
   async tick() {
     if (!ready || (!enabled && !demo) || this.busy || Date.now() < this.next) return
     try {
+      if (!demo && !(await this.status()).enabled) return
       await this.start('auto')
     } catch {
       Logger.warn('No se pudo iniciar la sincronización')
@@ -175,7 +122,7 @@ export class Sync {
       const integration = await this.db.integration.findUnique({
         where: { userId_provider: { userId: uid, provider: 'garmin' } },
       })
-      const apiKey = decryptSecret(integration?.apiKey) || env.GARMIN_API_KEY
+      const apiKey = decryptSecret(integration?.apiKey) || (uid === userId ? env.GARMIN_API_KEY : '')
       if (!apiKey) return []
       try {
         hrvSleep = await new Garmin(apiKey).hrvAndSleep(start, end)
@@ -245,7 +192,7 @@ export class Sync {
     const integration = await this.db.integration.findUnique({
       where: { userId_provider: { userId: uid, provider: 'garmin' } },
     })
-    const apiKey = decryptSecret(integration?.apiKey) || env.GARMIN_API_KEY
+    const apiKey = decryptSecret(integration?.apiKey) || (uid === userId ? env.GARMIN_API_KEY : '')
     if (!apiKey) return { summary: null, series: [], laps: [] }
     try {
       const client = new Garmin(apiKey)
@@ -259,7 +206,7 @@ export class Sync {
     const integration = await this.db.integration.findUnique({
       where: { userId_provider: { userId: uid, provider: 'garmin' } },
     })
-    const apiKey = decryptSecret(integration?.apiKey) || env.GARMIN_API_KEY
+    const apiKey = decryptSecret(integration?.apiKey) || (uid === userId ? env.GARMIN_API_KEY : '')
     if (!apiKey) return []
     try {
       const client = new Garmin(apiKey)
@@ -268,14 +215,18 @@ export class Sync {
       return []
     }
   }
-  async start(kind: 'auto' | 'manual' | 'backfill', uid = userId) {
+  async start(kind: 'auto' | 'manual' | 'backfill', uid = userId, source?: 'strava') {
     const settings = await this.db.userSettings.findUnique({ where: { userId: uid } })
-    const activeProvider = demo ? provider : settings?.deviceProvider ?? 'garmin'
+    const activeProvider = demo ? provider : source ?? settings?.deviceProvider ?? 'garmin'
+    const isStrava = activeProvider === 'strava'
     const integrationRow = await this.db.integration.findUnique({
       where: { userId_provider: { userId: uid, provider: activeProvider } },
     })
     const storedKey = decryptSecret(integrationRow?.apiKey)
-    const apiKey = activeProvider === 'garmin' ? storedKey || env.GARMIN_API_KEY : storedKey
+    const apiKey = activeProvider === 'garmin' && uid === userId ? storedKey || env.GARMIN_API_KEY : storedKey
+    if (isStrava && !stravaConfigured(parseStravaCredentials(apiKey))) {
+      throw new ServiceUnavailableException('Autoriza tu cuenta de Strava antes de sincronizar')
+    }
     if (!demo && activeProvider === 'xiaomi') {
       throw new ServiceUnavailableException(
         `Dispositivo ${settings?.deviceModel || 'Xiaomi'} vinculado. La importación automática directa desde Mi Fitness aún no está disponible.`,
@@ -307,8 +258,8 @@ export class Sync {
         data: { status: 'error', error: 'Proceso interrumpido', finished: new Date() },
       })
       const previous = await this.db.integration.findUnique({ where: { userId_provider: { userId: uid, provider: activeProvider } } })
-      const latest = (await this.logs(uid, 1))[0]
-      const complete = kind === 'backfill' || !previous?.lastSuccess || previous.since !== since || previous.insightsSince!==since || demo
+      const latest = await this.latestSync(uid, isStrava)
+      const complete = kind === 'backfill' || !previous?.lastSuccess || previous.since !== since || (!isStrava && previous.insightsSince !== since) || demo
       if (
         kind === 'auto' &&
         demo &&
@@ -332,7 +283,7 @@ export class Sync {
       const from = complete
         ? since
         : [since, shift(previous.lastSuccess!.toISOString().slice(0, 10), -3)].sort()[1]
-      const log = await this.db.syncLog.create({ data: { kind, userId: uid, status: 'running' } })
+      const log = await this.db.syncLog.create({ data: { kind: isStrava ? 'strava-' + kind : kind, userId: uid, status: 'running' } })
       const activeKey = { userId: uid, provider: activeProvider }
       const execute = async () => {
         try {
@@ -341,7 +292,7 @@ export class Sync {
           let zones: Zones | undefined
           let hrvSleep: HrvSleepEntry[] = []
           const warnings: string[] = []
-          let refreshedStravaKey: string | undefined
+          let stravaKey = previous?.apiKey ?? null
           if (from <= today()) {
             if (demo) {
               rows = examples(from, today())
@@ -358,12 +309,18 @@ export class Sync {
                   restHR: Math.round(50 + 2 * Math.sin(i / 5)),
                 }
               })
-            } else if (activeProvider === 'strava') {
-              const strava = new Strava(apiKey)
+            } else if (isStrava) {
+              // Read the latest credentials under the same lock as the import.
+              const strava = new Strava(decryptSecret(stravaKey), fetch, undefined, async (creds) => {
+                const updated = encryptSecret(JSON.stringify(creds))
+                const result = await this.db.integration.updateMany({
+                  where: { ...activeKey, apiKey: stravaKey },
+                  data: { apiKey: updated },
+                })
+                if (!result.count) throw new StravaError('La conexión de Strava ha cambiado. Repite la sincronización.')
+                stravaKey = updated
+              })
               rows = await strava.activities(from, today())
-              if (strava.credentials.refreshToken) {
-                refreshedStravaKey = encryptSecret(JSON.stringify(strava.credentials))
-              }
             } else {
               rows = await client.activities(from, today())
               try{ oxygen=await client.oxygen(from,today()) }catch{warnings.push('VO₂ máx.')}
@@ -372,7 +329,7 @@ export class Sync {
             }
           }
           if(demo)oxygen=rows.flatMap(row=>row.insights?.vo2?[{day:row.day,value:row.insights.vo2,metric:row.sport==='cycling'?'cycling':'generic'}]:[])
-          const extra={zones:zones?.length?zones:undefined,insightsSince:warnings.length?null:since,...(refreshedStravaKey?{apiKey:refreshedStravaKey}:{})}
+          const extra = { zones: zones?.length ? zones : undefined, insightsSince: warnings.length ? null : since }
           await this.db.$transaction(
             async (tx) => {
               for (const row of rows) {
@@ -446,7 +403,13 @@ export class Sync {
               }
               if (lost) throw Error()
               const lastSuccess = new Date()
-              await tx.integration.upsert({
+              if (isStrava) {
+                const result = await tx.integration.updateMany({
+                  where: { ...activeKey, apiKey: stravaKey },
+                  data: { since, lastSuccess, insightsSince: since },
+                })
+                if (!result.count) throw new StravaError('La conexión de Strava ha cambiado. Repite la sincronización.')
+              } else await tx.integration.upsert({
                 where: { userId_provider: activeKey },
                 create: { ...activeKey, since, lastSuccess,...extra },
                 update: { since, lastSuccess,...extra },
@@ -468,7 +431,7 @@ export class Sync {
             },
           })
         } finally {
-          this.next = Date.now() + interval * 60000
+          if (!source && uid === userId) this.next = Date.now() + interval * 60000
           await release()
         }
       }

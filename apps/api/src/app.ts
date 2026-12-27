@@ -31,7 +31,7 @@ import { Db } from './db'
 import { Auth, Guard, type AuthedRequest } from './auth'
 import { env, provider, userId, demo } from './config'
 import { decryptSecret, encryptSecret } from './crypto'
-import { stravaOrigin, parseActivityFile } from '@cumbre/garmin'
+import { stravaOrigin, parseActivityFile, parseStravaCredentials, stravaConfigured } from '@cumbre/garmin'
 const uid = (req: AuthedRequest) => req.userId ?? userId
 import { aggregate } from './summary'
 import {InsightsController} from './insights'
@@ -61,7 +61,8 @@ class Data {
   ) {}
   @Get('healthz') async health() {
     await this.db.$queryRaw`SELECT 1`
-    return { ok: true }
+    const commit = process.env.RAILWAY_GIT_COMMIT_SHA
+    return { ok: true, revision: commit && /^[0-9a-f]{40}$/i.test(commit) ? commit.slice(0, 8) : undefined }
   }
   @Get('profile') getProfile(@Req() req: AuthedRequest) {
     return this.db.athleteProfile.findUniqueOrThrow({ where: { userId: uid(req) } })
@@ -344,21 +345,25 @@ class Data {
     const integration = await this.db.integration.findUnique({
       where: { userId_provider: { userId: id, provider: 'strava' } },
     })
-    const raw = decryptSecret(integration?.apiKey)
-    let clientId = ''
-    try {
-      clientId = (JSON.parse(raw) as { clientId?: string }).clientId ?? ''
-    } catch {
-      // ignore
-    }
-    if (!clientId) throw new BadRequestException('Guarda primero tu Client ID y Client Secret de Strava')
-    const payload = Buffer.from(JSON.stringify({ uid: id, exp: Date.now() + 10 * 60_000 })).toString('base64url')
-    const sig = createHmac('sha256', env.SESSION_SECRET || 'dev').update(payload).digest('base64url')
-    const state = `${payload}.${sig}`
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim()
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-    const fallbackCallback = `${proto}://${host}/integrations/strava/callback`
-    const callback = redirectUri && /^https?:\/\//.test(redirectUri) ? redirectUri : fallbackCallback
+    const creds = parseStravaCredentials(decryptSecret(integration?.apiKey))
+    const { clientId, clientSecret } = creds.pending ?? creds
+    if (!clientId || !clientSecret) throw new BadRequestException('Guarda primero tu Client ID y Client Secret de Strava')
+    const web = new URL(env.WEB_URL)
+    const endpoint = '/integrations/strava/callback'
+    const apiCallback = web.protocol + '//' + req.get('host') + endpoint
+    const proxyCallback = web.origin + '/api' + endpoint
+    const callback = redirectUri ?? apiCallback
+    if (callback !== apiCallback && callback !== proxyCallback)
+      throw new BadRequestException('La URL de retorno de Strava no coincide con la API')
+    const nonce = crypto.randomUUID()
+    const saved = await this.db.integration.updateMany({
+      where: { userId: id, provider: 'strava', apiKey: integration?.apiKey },
+      data: { apiKey: encryptSecret(JSON.stringify({ ...creds, pending: {clientId, clientSecret, nonce} })) },
+    })
+    if (!saved.count) throw new BadRequestException('La conexión ha cambiado. Repite la autorización.')
+    const payload = Buffer.from(JSON.stringify({ uid: id, nonce, exp: Date.now() + 10 * 60_000 })).toString('base64url')
+    const sig = createHmac('sha256', env.SESSION_SECRET).update(payload).digest('base64url')
+    const state = payload + '.' + sig
     const url =
       `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(clientId)}` +
       `&response_type=code&redirect_uri=${encodeURIComponent(callback)}` +
@@ -367,7 +372,6 @@ class Data {
   }
   @Get('integrations/strava/callback')
   async stravaCallback(
-    @Req() req: AuthedRequest,
     @Res() res: Response,
     @Query('code') code?: string,
     @Query('scope') scope?: string,
@@ -376,44 +380,33 @@ class Data {
   ) {
     const webRoot = new URL(env.WEB_URL).origin
     if (oauthError || !code) return res.redirect(webRoot + '/integrations?strava=error')
-    if (scope && !scope.includes('activity:read')) {
+    if (typeof code !== 'string' || typeof state !== 'string' || (scope && typeof scope !== 'string'))
+      return res.redirect(webRoot + '/integrations?strava=auth_error')
+    const scopes = scope?.split(/[,\s]+/) ?? []
+    if (scope && !scopes.some((s) => s === 'activity:read' || s === 'activity:read_all'))
       return res.redirect(webRoot + '/integrations?strava=missing_scope')
+    const invalid = webRoot + '/integrations?strava=auth_error'
+    const parts = state.split('.')
+    if (parts.length !== 2) return res.redirect(invalid)
+    const [payload, sig] = parts
+    const expected = createHmac('sha256', env.SESSION_SECRET).update(payload).digest('base64url')
+    if (Buffer.byteLength(sig) !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected)))
+      return res.redirect(invalid)
+    let parsed
+    try {
+      parsed = z.object({uid: z.string().min(1), nonce: z.string().uuid(), exp: z.number()})
+        .parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')))
+    } catch {
+      return res.redirect(invalid)
     }
-    let id = req.userId ?? ''
-    if (state && state.includes('.')) {
-      const [payload, sig] = state.split('.')
-      if (payload && sig) {
-        const expected = createHmac('sha256', env.SESSION_SECRET || 'dev').update(payload).digest('base64url')
-        const a = Buffer.from(sig)
-        const b = Buffer.from(expected)
-        if (a.length === b.length && timingSafeEqual(a, b)) {
-          try {
-            const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
-              uid?: string
-              exp?: number
-            }
-            if (parsed.uid && parsed.exp && parsed.exp > Date.now()) id = parsed.uid
-          } catch {
-            // ignore
-          }
-        }
-      }
-    }
-    if (!id) return res.redirect(webRoot + '/integrations?strava=auth_error')
+    if (parsed.exp <= Date.now()) return res.redirect(invalid)
+    const id = parsed.uid
     const integration = await this.db.integration.findUnique({
       where: { userId_provider: { userId: id, provider: 'strava' } },
     })
-    const raw = decryptSecret(integration?.apiKey)
-    let clientId = '',
-      clientSecret = ''
-    try {
-      const parsed = JSON.parse(raw) as { clientId?: string; clientSecret?: string }
-      clientId = parsed.clientId ?? ''
-      clientSecret = parsed.clientSecret ?? ''
-    } catch {
-      // ignore
-    }
-    if (!clientId || !clientSecret) return res.redirect(webRoot + '/integrations?strava=missing_client')
+    const pending = parseStravaCredentials(decryptSecret(integration?.apiKey)).pending
+    if (!pending || pending.nonce !== parsed.nonce) return res.redirect(invalid)
+    const {clientId, clientSecret} = pending
     const r = await fetch(stravaOrigin + '/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -426,19 +419,26 @@ class Data {
       signal: AbortSignal.timeout(20000),
     }).catch(() => null)
     if (!r?.ok) return res.redirect(webRoot + '/integrations?strava=token_error')
-    const data = (await r.json()) as { access_token?: string; refresh_token?: string }
-    if (!data.access_token || !data.refresh_token) return res.redirect(webRoot + '/integrations?strava=token_error')
-    const payload = JSON.stringify({
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
+    const result = z.object({
+      access_token: z.string().min(1),
+      refresh_token: z.string().min(1),
+      scope: z.string().optional(),
+    }).safeParse(await r.json().catch(() => null))
+    if (!result.success) return res.redirect(webRoot + '/integrations?strava=token_error')
+    const granted = result.data.scope?.split(/[,\s]+/) ?? scopes
+    if (!granted.some((s) => s === 'activity:read' || s === 'activity:read_all'))
+      return res.redirect(webRoot + '/integrations?strava=missing_scope')
+    const credentials = JSON.stringify({
+      accessToken: result.data.access_token,
+      refreshToken: result.data.refresh_token,
       clientId,
       clientSecret,
     })
-    await this.db.integration.upsert({
-      where: { userId_provider: { userId: id, provider: 'strava' } },
-      create: { userId: id, provider: 'strava', apiKey: encryptSecret(payload) },
-      update: { apiKey: encryptSecret(payload) },
+    const linked = await this.db.integration.updateMany({
+      where: { userId: id, provider: 'strava', apiKey: integration?.apiKey },
+      data: { apiKey: encryptSecret(credentials), lastSuccess: null },
     })
+    if (!linked.count) return res.redirect(invalid)
     return res.redirect(webRoot + '/integrations?strava=ok')
   }
   @Patch('integrations/strava')
@@ -449,18 +449,25 @@ class Data {
       clientId: z.string().trim().max(64).optional(),
       clientSecret: z.string().trim().max(128).optional(),
       refreshToken: z.string().trim().max(256).optional(),
-    }).refine((d) => Boolean(d.accessToken || (d.clientId && d.clientSecret)), {
-      message: 'Introduce un Access Token o Client ID + Client Secret de Strava',
+    }).refine((d) => {
+      if (!d.clientId && !d.clientSecret && !d.refreshToken) return !!d.accessToken
+      return !!(d.clientId && d.clientSecret && /^\d+$/.test(d.clientId))
     })
     const creds = parse(schema, body)
-    const raw =
-      creds.clientId && creds.clientSecret
-        ? JSON.stringify(creds)
-        : creds.accessToken!
+    const key = { userId: id, provider: 'strava' }
+    let raw = JSON.stringify(creds)
+    const manual = !!(creds.accessToken || creds.refreshToken)
+    if (!manual && creds.clientId && creds.clientSecret) {
+      // Keep working tokens until the athlete grants access to the replacement.
+      const current = await this.db.integration.findUnique({ where: { userId_provider: key } })
+      const existing = parseStravaCredentials(decryptSecret(current?.apiKey))
+      raw = JSON.stringify({ ...existing, pending: { clientId: creds.clientId, clientSecret: creds.clientSecret } })
+    }
+    const apiKey = encryptSecret(raw)
     await this.db.integration.upsert({
-      where: { userId_provider: { userId: id, provider: 'strava' } },
-      create: { userId: id, provider: 'strava', apiKey: encryptSecret(raw) },
-      update: { apiKey: encryptSecret(raw) },
+      where: { userId_provider: key },
+      create: { ...key, apiKey },
+      update: { apiKey, ...(manual ? {lastSuccess: null} : {}) },
     })
     return { ok: true }
   }
@@ -506,7 +513,18 @@ class Data {
   @Patch('integrations/device')
   async updateDevice(@Req() req: AuthedRequest, @Body() body: unknown) {
     const id = uid(req)
-    const device = parse(deviceSetupSchema, body)
+    const device = parse(deviceSetupSchema.or(z.object({
+      provider: z.literal('strava'),
+      apiKey: z.undefined().optional(),
+      deviceModel: z.string().trim().max(80).optional(),
+    })), body)
+    if (device.provider === 'strava' && !device.apiKey) {
+      const current = await this.db.integration.findUnique({
+        where: { userId_provider: { userId: id, provider: 'strava' } },
+      })
+      if (!stravaConfigured(parseStravaCredentials(decryptSecret(current?.apiKey))))
+        throw new BadRequestException('Autoriza tu cuenta de Strava antes de elegirla como dispositivo')
+    }
     const encryptedKey = device.apiKey ? encryptSecret(device.apiKey) : undefined
     await this.db.$transaction(async (tx) => {
       await tx.userSettings.upsert({

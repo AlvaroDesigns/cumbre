@@ -123,6 +123,7 @@ test('Strava refreshes expired token on 401 and normalizes activities', async ()
       if (new Headers(init?.headers).get('Authorization') === 'Bearer old') {
         return new Response('', { status: 401 })
       }
+      if (u.searchParams.get('page') !== '1') return Response.json([])
       return Response.json([
         {
           id: 9001,

@@ -84,8 +84,16 @@ test(
       )
       assert.equal((await send('/activities')).status, 401)
       assert.equal((await send('/auth/login', 'POST', { username, password })).status, 401)
-      const second = await send('/auth/login', 'POST', { username, password: next })
+      const second = await fetch(root + '/auth/login', {
+        method: 'POST',
+        headers: { authorization: 'Bearer expired', origin: 'http://localhost:3000', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password: next }),
+      })
       assert.equal(second.status, 201)
+      const { token } = await second.json()
+      const check = (value: string) => fetch(root + '/auth/session', {headers:{authorization:'Bearer ' + value}}).then(r=>r.json())
+      assert.equal((await check(token)).authenticated, true)
+      assert.equal((await check('expired')).authenticated, false)
       cookie = second.headers.get('set-cookie')!.split(';')[0]
       await send('/auth/logout', 'POST')
       assert.equal((await send('/dashboard/summary')).status, 401)

@@ -41,6 +41,7 @@ function XiaomiMark() {
   )
 }
 type StravaStatus = {
+  canAuthorize: boolean
   configured: boolean
   since: string
   lastSuccess: string | null
@@ -56,17 +57,25 @@ export function Integrations({
   run: (mode: string) => void
 }) {
   const cache = useQueryClient()
-  const { data: strava } = useQuery<StravaStatus>({
+  const callback = new URL(apiBase + '/integrations/strava/callback', location.origin)
+  const { data: strava, error: stravaError } = useQuery<StravaStatus>({
     queryKey: ['integrations/strava/status'],
     queryFn: () => api<StravaStatus>('integrations/strava/status'),
     refetchInterval: (q) => (q.state.data?.latest?.status === 'running' ? 1300 : 15000),
+  })
+  const { mutate: syncStrava, isPending: startingStrava, error: syncError } = useMutation({
+    mutationFn: (mode: 'sync' | 'backfill') => api('integrations/strava/' + mode, 'POST'),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ['integrations/strava/status'] })
+      void cache.invalidateQueries({ queryKey: ['integrations/garmin/logs'] })
+    },
   })
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const state = params.get('strava')
     if (!state) return
     const msgs: Record<string, { kind: 'ok' | 'error'; text: string }> = {
-      ok: { kind: 'ok', text: 'Strava autorizado correctamente. Sincronizando tus actividades…' },
+      ok: { kind: 'ok', text: 'Strava autorizado correctamente.' },
       missing_scope: { kind: 'error', text: 'Falta el permiso de actividades. Marca la casilla en Strava.' },
       missing_client: { kind: 'error', text: 'Faltan Client ID o Client Secret de Strava.' },
       auth_error: { kind: 'error', text: 'No se pudo validar la sesión de autorización con Strava.' },
@@ -75,19 +84,15 @@ export function Integrations({
     }
     const found = msgs[state]
     if (found) setStravaNotice(found)
-    if (state === 'ok') {
-      void api('integrations/strava/sync', 'POST').finally(() => {
-        void cache.invalidateQueries({ queryKey: ['integrations/strava/status'] })
-      })
-    }
+    if (state === 'ok') syncStrava('sync')
     params.delete('strava')
     const clean = params.toString()
     history.replaceState(null, '', location.pathname + (clean ? '?' + clean : ''))
-  }, [cache])
+  }, [syncStrava])
   useEffect(() => {
     if (strava?.latest?.finished && strava.latest.status === 'success') {
       void cache.invalidateQueries({
-        predicate: (q) => !['status', 'auth/session', 'integrations/strava/status'].includes(String(q.queryKey[0])),
+        predicate: (q) => !['auth/session', 'integrations/strava/status'].includes(String(q.queryKey[0])),
       })
     }
   }, [strava?.latest?.finished, strava?.latest?.status, cache])
@@ -96,24 +101,26 @@ export function Integrations({
   const [provider, setProvider] = useState<DeviceProvider>(s?.deviceProvider ?? 'garmin')
   const [model, setModel] = useState(s?.deviceModel ?? '')
   const saveStrava = useMutation({
-    mutationFn: (f: FormData) =>
-      api('integrations/strava', 'PATCH', {
-        accessToken: String(f.get('accessToken') || '').trim() || undefined,
-        clientId: String(f.get('clientId') || '').trim() || undefined,
-        clientSecret: String(f.get('clientSecret') || '').trim() || undefined,
-        refreshToken: String(f.get('refreshToken') || '').trim() || undefined,
-      }),
-    onSuccess: async () => {
-      setStravaConfig(false)
-      await cache.invalidateQueries({ queryKey: ['integrations/strava/status'] })
+    gcTime: 0,
+    mutationFn: async (form: FormData | null) => {
+      if (form) {
+        const value = (name: string) => String(form.get(name) || '').trim() || undefined
+        const accessToken = value('accessToken')
+        const refreshToken = value('refreshToken')
+        const clientId = value('clientId')
+        const clientSecret = value('clientSecret')
+        if (!(clientId && clientSecret) && (clientId || clientSecret || refreshToken || !accessToken))
+          throw new Error('Introduce Client ID y Client Secret, o un token de acceso válido.')
+        await api('integrations/strava', 'PATCH', { accessToken, clientId, clientSecret, refreshToken })
+        if (accessToken || refreshToken) return
+      }
+      const {url} = await api<{url: string}>(
+        'integrations/strava/auth-url?redirectUri=' + encodeURIComponent(callback.href),
+      )
+      location.assign(url)
     },
-  })
-  const runStrava = useMutation({
-    mutationFn: (mode: 'sync' | 'backfill') => api('integrations/strava/' + mode, 'POST'),
-    onSuccess: () => {
-      void cache.invalidateQueries({ queryKey: ['integrations/strava/status'] })
-      void cache.invalidateQueries({ queryKey: ['integrations/garmin/logs'] })
-    },
+    onSuccess: () => setStravaConfig(false),
+    onSettled: () => cache.invalidateQueries({queryKey: ['integrations/strava/status']}),
   })
   const [importSource, setImportSource] = useState<'xiaomi' | 'apple' | 'garmin' | 'other'>('xiaomi')
   const importFile = useMutation({
@@ -149,7 +156,7 @@ export function Integrations({
         apiKey,
       })
     },
-    onSuccess: () => cache.invalidateQueries({ queryKey: ['status'] }),
+    onSuccess: () => cache.invalidateQueries({ predicate: q => ['status','integrations/strava/status'].includes(String(q.queryKey[0])) }),
   })
   const deviceTitle =
     s?.deviceProvider === 'strava'
@@ -159,7 +166,7 @@ export function Integrations({
         : s?.deviceProvider === 'other'
           ? s.deviceModel || 'Otro dispositivo'
           : 'Garmin Connect'
-  const stravaBusy = runStrava.isPending || strava?.latest?.status === 'running'
+  const stravaBusy = startingStrava || strava?.latest?.status === 'running'
   return (
     <div className="stack">
       <div className="int-grid">
@@ -193,7 +200,7 @@ export function Integrations({
                 ? 'Configura la clave de tu dispositivo más abajo o en el servidor.'
                 : s.deviceProvider === 'xiaomi'
                   ? `Dispositivo ${s.deviceModel || 'Xiaomi'} vinculado con clave guardada.`
-                  : 'Actividades, zonas cardíacas, sueño, HRV y métricas avanzadas.'}
+                  : s.deviceProvider === 'strava' ? 'Actividades importadas desde tu cuenta de Strava.' : 'Actividades, zonas cardíacas, sueño, HRV y métricas avanzadas.'}
           </p>
 
           <div className="int-meta">
@@ -232,7 +239,7 @@ export function Integrations({
             </div>
             <span className={'int-status ' + (strava?.configured ? 'ok' : 'off')}>
               <i />
-              {strava?.configured ? 'Conectado' : 'Sin conectar'}
+              {strava?.configured ? 'Conectado' : strava?.canAuthorize ? 'Falta autorizar' : 'Sin conectar'}
             </span>
           </div>
 
@@ -255,6 +262,7 @@ export function Integrations({
                 </div>
               </div>
 
+              {stravaError && <p role="alert">{stravaError.message}</p>}
               {stravaNotice && (
                 <p role={stravaNotice.kind === 'error' ? 'alert' : 'status'}>
                   {stravaNotice.text}
@@ -266,53 +274,43 @@ export function Integrations({
               )}
 
               <div className="int-actions">
-                <Button disabled={stravaBusy || !strava?.configured} onClick={() => runStrava.mutate('sync')}>
+                <Button disabled={stravaBusy || !strava?.configured} onClick={() => syncStrava('sync')}>
                   <RefreshCw size={15} className={stravaBusy ? 'animate-spin' : ''} />
                   {stravaBusy ? 'Sincronizando…' : 'Sincronizar'}
                 </Button>
-                <Button variant="outline" onClick={() => setStravaConfig(true)}>
+                {strava?.canAuthorize && (
+                  <Button variant="outline" disabled={stravaBusy || saveStrava.isPending} onClick={() => saveStrava.mutate(null)}>
+                    {strava.configured ? 'Volver a autorizar' : 'Autorizar con Strava'}
+                  </Button>
+                )}
+                {strava?.configured && (
+                  <Button variant="outline" disabled={stravaBusy} onClick={() => syncStrava('backfill')}>
+                    <History size={15} /> Histórico
+                  </Button>
+                )}
+                <Button variant="outline" disabled={stravaBusy || saveStrava.isPending} onClick={() => setStravaConfig(true)}>
                   {strava?.configured ? 'Configurar' : 'Conectar Strava'}
                 </Button>
               </div>
-              {runStrava.error && <p role="alert">{runStrava.error.message}</p>}
+              {saveStrava.error && <p role="alert">{saveStrava.error.message}</p>}
+              {syncError && <p role="alert">{syncError.message}</p>}
             </>
           ) : (
             <form
               className="mt-3"
               onSubmit={(e) => {
                 e.preventDefault()
-                const f = new FormData(e.currentTarget)
-                const clientId = String(f.get('clientId') || '').trim()
-                const clientSecret = String(f.get('clientSecret') || '').trim()
-                const accessToken = String(f.get('accessToken') || '').trim()
-                const refreshToken = String(f.get('refreshToken') || '').trim()
-                if (clientId && clientSecret && !accessToken && !refreshToken) {
-                  void api('integrations/strava', 'PATCH', { clientId, clientSecret })
-                    .then(() => {
-                      const base = apiBase.startsWith('http') ? apiBase : location.origin + apiBase
-                      const redirect = encodeURIComponent(base + '/integrations/strava/callback')
-                      return api<{ url: string }>(`integrations/strava/auth-url?redirectUri=${redirect}`)
-                    })
-                    .then(({ url }) => {
-                      location.assign(url)
-                    })
-                    .catch((err: Error) => {
-                      setStravaNotice({ kind: 'error', text: err.message })
-                      setStravaConfig(false)
-                    })
-                  return
-                }
-                saveStrava.mutate(f)
+                saveStrava.mutate(new FormData(e.currentTarget))
               }}
             >
               <small className="mb-3">
                 Introduce tu <strong>Client ID</strong> y <strong>Client Secret</strong> para autorizar con OAuth (permiso{' '}
-                <code>activity:read_all</code>).
+                <code>activity:read_all</code>). En Strava configura el dominio de devolución como <strong style={{overflowWrap:'anywhere'}}>{callback.hostname}</strong>.
               </small>
               <div className="pair">
                 <label>
                   Client ID
-                  <input name="clientId" autoComplete="off" maxLength={64} placeholder="Ej. 148980" />
+                  <input name="clientId" inputMode="numeric" pattern="[0-9]+" autoComplete="off" maxLength={64} placeholder="Ej. 148980" />
                 </label>
                 <label>
                   Client Secret
@@ -412,7 +410,7 @@ export function Integrations({
                 placeholder={provider === 'xiaomi' ? 'Xiaomi Watch S2' : 'Forerunner 965'}
               />
             </label>
-            {provider !== 'other' && (
+            {provider !== 'other' && !(provider === 'strava' && strava?.configured) && (
               <label>
                 {provider === 'garmin'
                   ? 'Garmin Personal API Key'
@@ -443,7 +441,10 @@ export function Integrations({
               <strong>Importar archivos</strong>.
             </small>
           )}
-          {provider === 'strava' && (
+          {provider === 'strava' && strava?.configured && (
+            <small>Se usará la cuenta de Strava que ya has conectado.</small>
+          )}
+          {provider === 'strava' && !strava?.configured && (
             <>
               <small className="mb-2">
                 Opcional: añade Client ID, Client Secret y Refresh Token para renovación automática de sesión en Strava.

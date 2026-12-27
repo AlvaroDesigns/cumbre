@@ -43,15 +43,19 @@ export function duration(seconds: number) {
 }
 export const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 const tokenKey = 'cumbre_token'
+let memoryToken: string | null | undefined
 export function setAuthToken(token: string | null) {
+  memoryToken = token
   try {
     if (token) localStorage.setItem(tokenKey, token)
     else localStorage.removeItem(tokenKey)
+    memoryToken = undefined
   } catch {
-    // ignore storage errors
+    // Some in-app browsers restrict persistent storage. Keep this tab usable.
   }
 }
 export function getAuthToken(): string | null {
+  if (memoryToken !== undefined) return memoryToken
   try {
     return localStorage.getItem(tokenKey)
   } catch {
@@ -59,7 +63,7 @@ export function getAuthToken(): string | null {
   }
 }
 export async function api<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
-  const token = getAuthToken()
+  const token = ['auth/login', 'auth/register', 'auth/setup'].includes(url) ? null : getAuthToken()
   const headers: Record<string, string> = {}
   if (body) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
@@ -72,8 +76,10 @@ export async function api<T>(url: string, method = 'GET', body?: unknown): Promi
   })
   if (!res.ok) {
     if (res.status === 401 && url !== 'auth/login' && url !== 'auth/session') {
-      setAuthToken(null)
-      location.reload()
+      if (token === getAuthToken()) {
+        setAuthToken(null)
+        location.reload()
+      }
     }
     const msg = (await res.json().catch(() => ({}))).message
     throw Error(

@@ -310,7 +310,6 @@ export class Auth {
   async login(
     @Body('username') input: unknown,
     @Body('password') password: unknown,
-    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     if (!ready) throw new ServiceUnavailableException()
@@ -324,7 +323,6 @@ export class Auth {
     if (!user || !(await matches(password, user.passwordHash)))
       throw new UnauthorizedException('Usuario o contraseña incorrectos')
     const value = randomBytes(32).toString('hex')
-    req.cookies[name] = value
     await this.db.session.deleteMany({ where: { expires: { lt: new Date() } } })
     await this.db.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
@@ -332,7 +330,7 @@ export class Auth {
       >`SELECT "passwordHash" FROM "User" WHERE id=${user.id} FOR UPDATE`
       if (row.passwordHash !== user.passwordHash) throw new UnauthorizedException()
       await tx.session.create({
-        data: { hash: sessionKey(req), userId: user.id, expires: new Date(Date.now() + maxAge) },
+        data: { hash: hash(value).toString('hex'), userId: user.id, expires: new Date(Date.now() + maxAge) },
       })
     })
     res.cookie(name, value, { ...options, maxAge })
