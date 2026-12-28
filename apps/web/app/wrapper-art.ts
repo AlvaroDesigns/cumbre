@@ -13,7 +13,7 @@ export const palettes = {
 type Palette = (typeof palettes)[Style]
 type Ctx = CanvasRenderingContext2D
 type Ink = string | CanvasGradient
-export type Slide = 'year' | 'streak' | 'trophies' | 'recovery' | 'month' | 'longest'
+export type Slide = 'year' | 'streak' | 'trophies' | 'recovery' | 'month' | 'longest' | 'cycling'
 export type Row = { label: string; value: string; change?: number | null; badge?: string }
 export type Highlight = { title: string; caption: string; rows: Row[] } & (
   | { kind: 'month'; bars: { label: string; days: number; selected: boolean }[] }
@@ -565,6 +565,7 @@ export function paint(canvas: HTMLCanvasElement, model: Artwork) {
       recovery: 'ESTADO Y RECUPERACIÓN',
       month: 'TU MES MÁS ACTIVO',
       longest: 'TU SESIÓN MÁS LARGA',
+      cycling: 'TU AÑO EN BICI',
     }[model.slide]
     text(c, title, 83, story ? 153 : 106, story ? 50 : 44, 680, white, 'left', 837, 0.012)
     local(c, 956, story ? 132 : 90, 0.97, () => path(c, peaks, p.main))
@@ -579,6 +580,22 @@ export function paint(canvas: HTMLCanvasElement, model: Artwork) {
     }
     if (model.slide === 'recovery') {
       text(c, 'Forma física', 85, story ? 363 : 264, 109, 830, p.main)
+      drawRows(c, p, model, story)
+    }
+    if (model.slide === 'cycling') {
+      local(c, 234, story ? 344 : 248, story ? 1.13 : 0.85, () => sportIcon(c, p, 'cycling'))
+      text(
+        c,
+        'CICLISMO',
+        story ? 417 : 383,
+        story ? 365 : 266,
+        38,
+        800,
+        p.high,
+        'left',
+        308,
+        0.045,
+      )
       drawRows(c, p, model, story)
     }
   }

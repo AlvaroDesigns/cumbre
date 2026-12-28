@@ -41,6 +41,7 @@ const slides: { id: Slide; label: string }[] = [
   { id: 'recovery', label: 'Forma y sueño' },
   { id: 'month', label: 'Tu mes más activo' },
   { id: 'longest', label: 'Tu sesión más larga' },
+  { id: 'cycling', label: 'Tu año en bici' },
 ]
 type Session = Activity & { insights?: Insights | null }
 type Props = { open: boolean; onClose: () => void; userName?: string | null; defaultYear?: number }
@@ -232,12 +233,25 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
     const oxygen = perf.data?.oxygen.filter((o) => o.metric === 'generic' && inYear(o)).at(-1)?.value
     const ctl = perf.data?.fitness.filter(inYear).at(-1)?.ctl
     const sessions = calendar.data?.activities.filter(inYear) ?? []
+    const cycling = sessions.filter((s) => s.sport === 'cycling')
+    const bikeMeters = cycling.reduce((sum, s) => sum + (s.meters ?? 0), 0)
+    const bikeSpeeds = cycling.map((s) => s.speed ?? 0).filter((v) => v > 0)
+    const bikePowers = cycling.map((s) => s.power ?? 0).filter((v) => v > 0)
+    const maxBikeSpeed = bikeSpeeds.length ? Math.max(...bikeSpeeds) * 3.6 : null
+    const maxBikePower = bikePowers.length ? Math.max(...bikePowers) : null
     const rows =
       slide === 'year'
         ? yearStats(summary.data?.current, previous.data?.current)
         : slide === 'trophies'
           ? trophies(sessions)
-          : slide === 'recovery'
+          : slide === 'cycling'
+            ? [
+                { label: 'Km totales en bici', value: bikeMeters > 0 ? num(bikeMeters / 1000, 0) + ' km' : '—' },
+                { label: 'Velocidad máxima', value: maxBikeSpeed != null ? num(maxBikeSpeed, 1) + ' km/h' : '—' },
+                { label: 'Watios máximos', value: maxBikePower != null ? num(maxBikePower, 0) + ' W' : '—' },
+                { label: 'Salidas en bici', value: num(cycling.length, 0) },
+              ]
+            : slide === 'recovery'
             ? [
                 { label: 'VO₂ máx.', value: oxygen == null ? '—' : num(oxygen, 1) + ' ml/kg/min' },
                 { label: 'Fitness (CTL)', value: ctl == null ? '—' : num(ctl, 1) },
