@@ -185,7 +185,7 @@ function SeriesChart({
               minTickGap={24}
             />
             <YAxis
-              domain={['auto', 'auto']}
+              domain={reversed ? ['dataMin', 'dataMax'] : ['auto', 'auto']}
               reversed={reversed}
               tick={{ fill: '#cbd5e1', fontSize: 11 }}
               tickLine={false}
@@ -199,6 +199,7 @@ function SeriesChart({
             <Area
               type="monotone"
               dataKey={dataKey}
+              baseValue={reversed ? 'dataMax' : undefined}
               stroke={color}
               fill={`url(#grad-${dataKey})`}
               strokeWidth={2}
