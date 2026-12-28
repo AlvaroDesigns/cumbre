@@ -43,7 +43,11 @@ const slides: { id: Slide; label: string }[] = [
   { id: 'longest', label: 'Tu sesión más larga' },
   { id: 'cycling', label: 'Tu año en bici' },
 ]
-type Session = Activity & { insights?: Insights | null }
+type Session = Activity & {
+  insights?: Insights | null
+  maxSpeed?: number | null
+  maxPower?: number | null
+}
 type Props = { open: boolean; onClose: () => void; userName?: string | null; defaultYear?: number }
 type Sleep = {
   nights: { day: string; hours: number | null }[]
@@ -243,10 +247,22 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
     const sessions = calendar.data?.activities.filter(inYear) ?? []
     const cycling = sessions.filter((s) => s.sport === 'cycling')
     const bikeMeters = cycling.reduce((sum, s) => sum + (s.meters ?? 0), 0)
-    const bikeSpeeds = cycling.map((s) => s.speed ?? 0).filter((v) => v > 0)
-    const bikePowers = cycling.map((s) => s.power ?? 0).filter((v) => v > 0)
-    const maxBikeSpeed = bikeSpeeds.length ? Math.max(...bikeSpeeds) * 3.6 : null
-    const maxBikePower = bikePowers.length ? Math.max(...bikePowers) : null
+    const peakSpeeds = cycling.map((s) => s.maxSpeed ?? 0).filter((v) => v > 0)
+    const avgSpeeds = cycling.map((s) => s.speed ?? 0).filter((v) => v > 0)
+    const peakPowers = cycling.map((s) => s.maxPower ?? 0).filter((v) => v > 0)
+    const avgPowers = cycling.map((s) => s.power ?? 0).filter((v) => v > 0)
+    const hasPeakSpeed = peakSpeeds.length > 0
+    const hasPeakPower = peakPowers.length > 0
+    const maxBikeSpeed = hasPeakSpeed
+      ? Math.max(...peakSpeeds) * 3.6
+      : avgSpeeds.length
+        ? Math.max(...avgSpeeds) * 3.6
+        : null
+    const maxBikePower = hasPeakPower
+      ? Math.max(...peakPowers)
+      : avgPowers.length
+        ? Math.max(...avgPowers)
+        : null
     const rows =
       slide === 'year'
         ? yearStats(summary.data?.current, previous.data?.current)
@@ -255,8 +271,14 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
           : slide === 'cycling'
             ? [
                 { label: 'Km totales en bici', value: bikeMeters > 0 ? num(bikeMeters / 1000, 0) + ' km' : '—' },
-                { label: 'Velocidad máxima', value: maxBikeSpeed != null ? num(maxBikeSpeed, 1) + ' km/h' : '—' },
-                { label: 'Watios máximos', value: maxBikePower != null ? num(maxBikePower, 0) + ' W' : '—' },
+                {
+                  label: hasPeakSpeed ? 'Velocidad máxima' : 'Mejor vel. media',
+                  value: maxBikeSpeed != null ? num(maxBikeSpeed, 1) + ' km/h' : '—',
+                },
+                {
+                  label: hasPeakPower ? 'Watios máximos' : 'Mejor potencia media',
+                  value: maxBikePower != null ? num(maxBikePower, 0) + ' W' : '—',
+                },
                 { label: 'Salidas en bici', value: num(cycling.length, 0) },
               ]
             : slide === 'recovery'

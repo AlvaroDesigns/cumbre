@@ -258,9 +258,38 @@ class Data {
   }
   @Get('calendar') async calendar(@Req() req: AuthedRequest, @Query() q: Record<string, string>) {
     const where = selection(q, uid(req))
+    const [activities, plans] = await Promise.all([
+      this.db.activity.findMany({ where, orderBy }),
+      this.db.plannedWorkout.findMany({ where, orderBy: { day: 'asc' } }),
+    ])
+    const cyclingIds = activities.filter((a) => a.sport === 'cycling').map((a) => a.id)
+    const peakMap = new Map<string, { maxSpeed: number | null; maxPower: number | null }>()
+    if (cyclingIds.length) {
+      const summaries = await this.db.activityStream.findMany({
+        where: { activityId: { in: cyclingIds }, metric: 'summary' },
+        select: { activityId: true, samples: true },
+      })
+      for (const row of summaries) {
+        try {
+          const parsed = JSON.parse(Buffer.from(row.samples).toString('utf8')) as {
+            maxSpeed?: number | null
+            maxPower?: number | null
+          }
+          peakMap.set(row.activityId, {
+            maxSpeed: typeof parsed.maxSpeed === 'number' && parsed.maxSpeed > 0 ? parsed.maxSpeed : null,
+            maxPower: typeof parsed.maxPower === 'number' && parsed.maxPower > 0 ? parsed.maxPower : null,
+          })
+        } catch {
+          // ignore invalid JSON summary
+        }
+      }
+    }
     return {
-      activities: await this.db.activity.findMany({ where, orderBy }),
-      plans: await this.db.plannedWorkout.findMany({ where, orderBy: { day: 'asc' } }),
+      activities: activities.map((a) => {
+        const peak = peakMap.get(a.id)
+        return peak ? { ...a, maxSpeed: peak.maxSpeed, maxPower: peak.maxPower } : a
+      }),
+      plans,
     }
   }
   @ApiBody({ schema: z.toJSONSchema(plan) as object })
