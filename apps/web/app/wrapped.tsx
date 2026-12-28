@@ -36,7 +36,7 @@ import {
 
 const slides: { id: Slide; label: string }[] = [
   { id: 'cover', label: 'Portada Wrapped' },
-  { id: 'year', label: 'Deporte más destacado' },
+  { id: 'year', label: 'Tu año en total' },
   { id: 'streak', label: 'Serie semanal más larga' },
   { id: 'trophies', label: 'Vitrina de trofeos' },
   { id: 'recovery', label: 'Forma y sueño' },

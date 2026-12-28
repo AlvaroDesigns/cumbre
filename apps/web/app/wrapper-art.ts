@@ -578,7 +578,7 @@ export function paint(canvas: HTMLCanvasElement, model: Artwork) {
   if (model.slide === 'year') {
     text(
       c,
-      'Deporte más destacado',
+      'Tu año en total',
       85,
       story ? 162 : 123,
       story ? 50 : 48,
@@ -589,21 +589,19 @@ export function paint(canvas: HTMLCanvasElement, model: Artwork) {
       -0.035,
     )
     shield(c, p, model, story ? 1 : 0.82)
-    if (model.sport) {
-      local(c, 234, story ? 344 : 248, story ? 1.13 : 0.85, () => sportIcon(c, p, model.sport))
-      text(
-        c,
-        model.sportName.toUpperCase(),
-        story ? 417 : 383,
-        story ? 365 : 266,
-        38,
-        800,
-        p.high,
-        'left',
-        308,
-        0.045,
-      )
-    } else text(c, 'Sin actividad', 86, story ? 358 : 266, 63, 750, p.main)
+    local(c, 195, story ? 344 : 248, story ? 1.75 : 1.35, () => path(c, peaks, p.main))
+    text(
+      c,
+      'TODOS LOS DEPORTES',
+      story ? 315 : 295,
+      story ? 365 : 266,
+      36,
+      800,
+      p.high,
+      'left',
+      410,
+      0.045,
+    )
     drawRows(c, p, model, story)
   } else {
     const title = {
