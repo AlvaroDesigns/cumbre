@@ -217,7 +217,15 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
   const calendar = useData<{ activities: Session[] }>('calendar?from=' + from + '&to=' + to)
   const perf = usePerformance()
   const sleep = useData<Sleep>('sleep/summary')
-  const slide = slides[index].id
+  const hasCycling = (calendar.data?.activities ?? []).some(
+    (a) => a.day >= from && a.day <= to && a.sport === 'cycling',
+  )
+  const activeSlides = useMemo(
+    () => (hasCycling ? slides : slides.filter((s) => s.id !== 'cycling')),
+    [hasCycling],
+  )
+  const safeIndex = index < activeSlides.length ? index : 0
+  const slide = activeSlides[safeIndex].id
   const pending =
     slide === 'year'
       ? summary.isPending || previous.isPending
@@ -323,11 +331,11 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
   const playing = ready && !paused && !exporting
   useEffect(() => {
     if (!playing) return
-    const timer = setTimeout(() => setIndex((i) => (i + 1) % slides.length), slideMs)
+    const timer = setTimeout(() => setIndex((i) => (i + 1) % activeSlides.length), slideMs)
     return () => clearTimeout(timer)
-  }, [playing, index, year, format, theme])
+  }, [playing, safeIndex, activeSlides.length, year, format, theme])
   function move(delta: number) {
-    setIndex((i) => (i + delta + slides.length) % slides.length)
+    setIndex((i) => (i + delta + activeSlides.length) % activeSlides.length)
     setNotice('')
   }
   async function pick(file?: File) {
@@ -409,7 +417,7 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
       <div className="wrapped-modal">
         <div className="wrapped-modal-top">
           <div className="wrapped-progress" aria-label="Tarjetas">
-            {slides.map((s, i) => (
+            {activeSlides.map((s, i) => (
               <button
                 type="button"
                 key={s.id}
@@ -478,7 +486,7 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
                 height={format === 'story' ? 1920 : 1350}
                 role="img"
                 aria-label={
-                  slides[index].label +
+                  activeSlides[safeIndex].label +
                   ' · ' +
                   year +
                   (slide === 'year' && art.sportName ? ' · ' + art.sportName : '') +
