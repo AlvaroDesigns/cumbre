@@ -35,6 +35,7 @@ import {
 } from './wrapper-art'
 
 const slides: { id: Slide; label: string }[] = [
+  { id: 'cover', label: 'Portada Wrapped' },
   { id: 'year', label: 'Deporte más destacado' },
   { id: 'streak', label: 'Serie semanal más larga' },
   { id: 'trophies', label: 'Vitrina de trofeos' },
@@ -247,21 +248,29 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
     const sessions = calendar.data?.activities.filter(inYear) ?? []
     const cycling = sessions.filter((s) => s.sport === 'cycling')
     const bikeMeters = cycling.reduce((sum, s) => sum + (s.meters ?? 0), 0)
-    const peakSpeeds = cycling.map((s) => s.maxSpeed ?? 0).filter((v) => v > 0)
-    const avgSpeeds = cycling.map((s) => s.speed ?? 0).filter((v) => v > 0)
-    const peakPowers = cycling.map((s) => s.maxPower ?? 0).filter((v) => v > 0)
-    const avgPowers = cycling.map((s) => s.power ?? 0).filter((v) => v > 0)
-    const hasPeakSpeed = peakSpeeds.length > 0
-    const hasPeakPower = peakPowers.length > 0
-    const maxBikeSpeed = hasPeakSpeed
-      ? Math.max(...peakSpeeds) * 3.6
-      : avgSpeeds.length
-        ? Math.max(...avgSpeeds) * 3.6
+    const bestSpeedPeak = cycling
+      .filter((s) => (s.maxSpeed ?? 0) > 0)
+      .sort((a, b) => (b.maxSpeed ?? 0) - (a.maxSpeed ?? 0))[0]
+    const bestSpeedAvg = cycling
+      .filter((s) => (s.speed ?? 0) > 0)
+      .sort((a, b) => (b.speed ?? 0) - (a.speed ?? 0))[0]
+    const bestPowerPeak = cycling
+      .filter((s) => (s.maxPower ?? 0) > 0)
+      .sort((a, b) => (b.maxPower ?? 0) - (a.maxPower ?? 0))[0]
+    const bestPowerAvg = cycling
+      .filter((s) => (s.power ?? 0) > 0)
+      .sort((a, b) => (b.power ?? 0) - (a.power ?? 0))[0]
+    const speedSource = bestSpeedPeak ?? bestSpeedAvg
+    const powerSource = bestPowerPeak ?? bestPowerAvg
+    const maxBikeSpeed = bestSpeedPeak
+      ? (bestSpeedPeak.maxSpeed ?? 0) * 3.6
+      : bestSpeedAvg
+        ? (bestSpeedAvg.speed ?? 0) * 3.6
         : null
-    const maxBikePower = hasPeakPower
-      ? Math.max(...peakPowers)
-      : avgPowers.length
-        ? Math.max(...avgPowers)
+    const maxBikePower = bestPowerPeak
+      ? bestPowerPeak.maxPower ?? 0
+      : bestPowerAvg
+        ? bestPowerAvg.power ?? 0
         : null
     const rows =
       slide === 'year'
@@ -272,12 +281,14 @@ function Viewer({ defaultYear, onClose, userName }: Props) {
             ? [
                 { label: 'Km totales en bici', value: bikeMeters > 0 ? num(bikeMeters / 1000, 0) + ' km' : '—' },
                 {
-                  label: hasPeakSpeed ? 'Velocidad máxima' : 'Mejor vel. media',
+                  label: bestSpeedPeak ? 'Velocidad máxima' : 'Mejor vel. media',
                   value: maxBikeSpeed != null ? num(maxBikeSpeed, 1) + ' km/h' : '—',
+                  badge: speedSource?.title ? speedSource.title.slice(0, 18) : undefined,
                 },
                 {
-                  label: hasPeakPower ? 'Watios máximos' : 'Mejor potencia media',
+                  label: bestPowerPeak ? 'Watios máximos' : 'Mejor potencia media',
                   value: maxBikePower != null ? num(maxBikePower, 0) + ' W' : '—',
+                  badge: powerSource?.title ? powerSource.title.slice(0, 18) : undefined,
                 },
                 { label: 'Salidas en bici', value: num(cycling.length, 0) },
               ]

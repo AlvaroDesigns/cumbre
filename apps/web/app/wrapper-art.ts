@@ -13,7 +13,7 @@ export const palettes = {
 type Palette = (typeof palettes)[Style]
 type Ctx = CanvasRenderingContext2D
 type Ink = string | CanvasGradient
-export type Slide = 'year' | 'streak' | 'trophies' | 'recovery' | 'month' | 'longest' | 'cycling'
+export type Slide = 'cover' | 'year' | 'streak' | 'trophies' | 'recovery' | 'month' | 'longest' | 'cycling'
 export type Row = { label: string; value: string; change?: number | null; badge?: string }
 export type Highlight = { title: string; caption: string; rows: Row[] } & (
   | { kind: 'month'; bars: { label: string; days: number; selected: boolean }[] }
@@ -518,14 +518,61 @@ function drawHighlight(c: Ctx, p: Palette, highlight: Highlight, story: boolean)
   })
 }
 
+function drawRipples(c: Ctx, p: Palette, h: number) {
+  const drawCluster = (cy: number, dir: 1 | -1) => {
+    const rings = [
+      { rx: 560, ry: 210, lw: 42, col: p.main + '55' },
+      { rx: 430, ry: 150, lw: 34, col: p.high + '40' },
+      { rx: 310, ry: 98, lw: 30, col: '#7c3aed66' },
+      { rx: 200, ry: 56, lw: 26, col: p.main + '66' },
+    ]
+    c.save()
+    c.filter = 'blur(18px)'
+    for (const r of rings) {
+      c.strokeStyle = r.col
+      c.lineWidth = r.lw
+      c.beginPath()
+      c.ellipse(center, cy, r.rx, r.ry, 0, dir === 1 ? 0 : Math.PI, dir === 1 ? Math.PI : Math.PI * 2)
+      c.stroke()
+    }
+    c.restore()
+  }
+  drawCluster(-10, 1)
+  drawCluster(h + 10, -1)
+}
+
 export function paint(canvas: HTMLCanvasElement, model: Artwork) {
   const c = canvas.getContext('2d')!
   const h = canvas.height,
     story = h === 1920,
     p = palettes[model.style]
   c.save()
-  c.fillStyle = gradient(c, 0, 0, W, h, '#101114', p.base, '#0e1014')
+  c.fillStyle = model.slide === 'cover' ? '#09090b' : gradient(c, 0, 0, W, h, '#101114', p.base, '#0e1014')
   c.fillRect(0, 0, W, h)
+  if (model.slide === 'cover') {
+    drawRipples(c, p, h)
+    local(c, center, story ? 740 : 455, 1.55, () => path(c, peaks, p.main))
+    text(c, model.year, center, story ? 990 : 695, story ? 245 : 210, 900, p.main, 'center', 900, -0.04)
+    c.save()
+    c.translate(center, story ? 1135 : 828)
+    c.transform(1, 0, -0.14, 1, 0, 0)
+    text(c, 'WRAPPED', 0, 0, story ? 128 : 112, 900, white, 'center', 900, -0.02)
+    c.restore()
+    text(
+      c,
+      'Un año de kilómetros, vatios y constancia.',
+      center,
+      story ? 1265 : 945,
+      story ? 40 : 35,
+      500,
+      '#cbd5e1',
+      'center',
+      820,
+    )
+    banner(c, p, h, story, model.year)
+    c.restore()
+    return
+  }
   glow(c, 970, h * 0.94, 760, p.main + '21')
   glow(c, 40, 60, 650, '#ffffff08')
   if (model.slide === 'year') {
@@ -560,6 +607,7 @@ export function paint(canvas: HTMLCanvasElement, model: Artwork) {
     drawRows(c, p, model, story)
   } else {
     const title = {
+      cover: 'WRAPPED',
       streak: 'SERIE SEMANAL MÁS LARGA',
       trophies: 'VITRINA DE TROFEOS',
       recovery: 'ESTADO Y RECUPERACIÓN',
