@@ -5,6 +5,7 @@ import { Db } from '../../db'
 import { env, userId as defaultUserId } from '../../config'
 import { decryptSecret, encryptSecret } from '../../crypto'
 import { performance } from '../../analytics'
+import { formatDeterministicSummary, toolRegistry } from './tools'
 
 export const aiProviders = ['groq', 'gemini', 'ollama'] as const
 export type AiProvider = (typeof aiProviders)[number]
@@ -37,6 +38,21 @@ const defaultModels: Record<AiProvider, string> = {
 @Injectable()
 export class AiService {
   constructor(@Inject(Db) private db: Db) {}
+
+  async comparePeriods(uid: string, rawInput: unknown) {
+    const comparison = await toolRegistry.compare_training_periods.execute(
+      { db: this.db, userId: uid },
+      rawInput,
+    )
+    const deterministic = formatDeterministicSummary(comparison)
+    return {
+      comparison,
+      summary: deterministic,
+      mode: 'deterministic' as const,
+      provider: null as string | null,
+      model: null as string | null,
+    }
+  }
 
   async status(uid = defaultUserId) {
     const row = await this.db.integration.findUnique({

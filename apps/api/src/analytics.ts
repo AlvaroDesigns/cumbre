@@ -85,3 +85,172 @@ export function weeklyVolume(sessions:SessionDetail[],end:string):StrengthData['
  return {day,kg:volumes.length?volumes.reduce((a,b)=>a+b,0):null}
  })
 }
+
+export type CompareMetric = {
+ previous: number | null
+ current: number | null
+ unit: string
+ deltaAbs: number | null
+ deltaPct: number | null
+ reason: string | null
+}
+
+export type PeriodTotals = {
+ start: string
+ end: string
+ partial: boolean
+ days: number
+ sessions: number
+ meters: number | null
+ seconds: number | null
+ elevation: number | null
+}
+
+export type PeriodComparison = {
+ periods: { a: PeriodTotals; b: PeriodTotals }
+ sport: string | null
+ metrics: {
+  sessions: CompareMetric
+  meters: CompareMetric
+  seconds: CompareMetric
+  elevation: CompareMetric
+ }
+ coverage: {
+  hasDataA: boolean
+  hasDataB: boolean
+  totalActivities: number
+ }
+ source: string
+ lastSyncAt: string | null
+ warnings: string[]
+ link: string
+}
+
+type ComparableActivity = Pick<
+ Activity,
+ 'id' | 'day' | 'sport' | 'provider' | 'externalId' | 'seconds' | 'meters' | 'elevation'
+>
+
+function computeDelta(prev: number | null, curr: number | null, unit: string): CompareMetric {
+ if (prev == null || curr == null) {
+  return {
+   previous: prev,
+   current: curr,
+   unit,
+   deltaAbs: null,
+   deltaPct: null,
+   reason: 'Sin datos suficientes en uno de los periodos',
+  }
+ }
+ const deltaAbs = Number((curr - prev).toFixed(2))
+ if (prev === 0) {
+  return {
+   previous: prev,
+   current: curr,
+   unit,
+   deltaAbs,
+   deltaPct: null,
+   reason: 'El valor del periodo anterior es cero',
+  }
+ }
+ return {
+  previous: prev,
+  current: curr,
+  unit,
+  deltaAbs,
+  deltaPct: Number((((curr - prev) / prev) * 100).toFixed(1)),
+  reason: null,
+ }
+}
+
+function sumNullable(values: (number | null)[]) {
+ const clean = values.filter((v): v is number => v != null && Number.isFinite(v))
+ return clean.length ? clean.reduce((a, b) => a + b, 0) : null
+}
+
+function countDays(start: string, endExclusive: string) {
+ return Math.max(0, Math.round((Date.parse(endExclusive) - Date.parse(start)) / 86400000))
+}
+
+export function defaultLastTwoFullWeeks(nowDay: string) {
+ const thisMonday = monday(nowDay)
+ const bStart = shift(thisMonday, -7)
+ const bEnd = thisMonday
+ const aStart = shift(thisMonday, -14)
+ const aEnd = bStart
+ return { a: { start: aStart, end: aEnd }, b: { start: bStart, end: bEnd } }
+}
+
+export function compareTrainingPeriods(
+ rows: ComparableActivity[],
+ options: {
+  periodA: { start: string; end: string }
+  periodB: { start: string; end: string }
+  nowDay: string
+  sport?: string | null
+  lastSyncAt?: string | null
+  source?: string
+ },
+): PeriodComparison {
+ const seen = new Set<string>()
+ const deduped: ComparableActivity[] = []
+ for (const r of rows) {
+  const key = r.provider && r.externalId ? `${r.provider}:${r.externalId}` : r.id
+  if (seen.has(key)) continue
+  seen.add(key)
+  if (options.sport && r.sport !== options.sport) continue
+  deduped.push(r)
+ }
+
+ const summarize = (p: { start: string; end: string }): PeriodTotals => {
+  const items = deduped.filter((r) => r.day >= p.start && r.day < p.end)
+  const partial = p.end > options.nowDay && p.start <= options.nowDay
+  return {
+   start: p.start,
+   end: p.end,
+   partial,
+   days: countDays(p.start, p.end),
+   sessions: items.length,
+   meters: items.length ? sumNullable(items.map((i) => i.meters)) : null,
+   seconds: items.length ? sumNullable(items.map((i) => i.seconds)) : null,
+   elevation: items.length ? sumNullable(items.map((i) => i.elevation)) : null,
+  }
+ }
+
+ const a = summarize(options.periodA)
+ const b = summarize(options.periodB)
+ const warnings: string[] = []
+ if (a.partial || b.partial) {
+  warnings.push('Uno de los periodos está incompleto (semana actual en curso).')
+ }
+ if (a.days !== b.days) {
+  warnings.push(`Duración desigual de periodos (${a.days} días frente a ${b.days} días).`)
+ }
+ if (!options.lastSyncAt) {
+  warnings.push('No hay fecha de última sincronización disponible.')
+ }
+ if (a.sessions === 0 && b.sessions === 0) {
+  warnings.push('No hay actividades registradas en ninguno de los dos periodos.')
+ }
+
+ const sportParam = options.sport ? `?sport=${encodeURIComponent(options.sport)}` : ''
+ return {
+  periods: { a, b },
+  sport: options.sport ?? null,
+  metrics: {
+   sessions: computeDelta(a.sessions, b.sessions, 'sessions'),
+   meters: computeDelta(a.meters, b.meters, 'm'),
+   seconds: computeDelta(a.seconds, b.seconds, 's'),
+   elevation: computeDelta(a.elevation, b.elevation, 'm'),
+  },
+  coverage: {
+   hasDataA: a.sessions > 0,
+   hasDataB: b.sessions > 0,
+   totalActivities: deduped.length,
+  },
+  source: options.source ?? 'garmin',
+  lastSyncAt: options.lastSyncAt ?? null,
+  warnings,
+  link: `/activities${sportParam}`,
+ }
+}

@@ -31,6 +31,11 @@ export class AiController {
     return this.ai.insights(uid(req))
   }
 
+  @Post('compare')
+  compare(@Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.ai.comparePeriods(uid(req), body)
+  }
+
   @Post('activity/:id')
   activity(@Req() req: AuthedRequest, @Param('id') id: string, @Query('force') force?: string) {
     return this.ai.summarizeActivity(uid(req), id, force === '1')

@@ -5,6 +5,7 @@ import { monday, shift, today } from '@cumbre/types'
 import { z } from 'zod'
 import { userId as defaultUserId } from './config'
 import { performance, strengthSession, weeklyVolume } from './analytics'
+import { compareInputSchema, toolRegistry } from './modules/ai/tools'
 
 const db = new PrismaClient()
 const server = new McpServer({ name: 'cumbre-health', version: '0.1.0' })
@@ -177,6 +178,19 @@ server.registerTool(
       db.plannedWorkout.findMany({ where: { userId: uid, day: { gte: week, lte: shift(week, 6) } }, orderBy: { day: 'asc' } }),
     ])
     return jsonResult({ races, blocks, weekly })
+  },
+)
+
+server.registerTool(
+  toolRegistry.compare_training_periods.name,
+  {
+    description: toolRegistry.compare_training_periods.description,
+    inputSchema: compareInputSchema.shape,
+  },
+  async (input) => {
+    const uid = await resolveUserId()
+    const result = await toolRegistry.compare_training_periods.execute({ db, userId: uid }, input)
+    return jsonResult(result)
   },
 )
 
